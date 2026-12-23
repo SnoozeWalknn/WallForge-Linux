@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SnoozeWalknn/frame-rust/releases/latest"><img src="https://img.shields.io/github/v/release/SnoozeWalknn/frame-rust?color=38bdf8&label=WallForge&style=flat-square" alt="Latest Release" /></a>
+  <a href="https://github.com/SnoozeWalknn/WallForge/releases/latest"><img src="https://img.shields.io/github/v/release/SnoozeWalknn/WallForge?color=38bdf8&label=WallForge&style=flat-square" alt="Latest Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-2b5c8f?style=flat-square" alt="License: GPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/KDE%20Plasma%206-Wayland-1d4ed8?style=flat-square" alt="KDE Plasma 6 Wayland" />
   <img src="https://img.shields.io/badge/idle%20daemon-5.8%20MB%20RSS-f97316?style=flat-square" alt="5.8 MB Idle RSS" />
@@ -56,7 +56,7 @@ Built as a high-performance Linux-first fork of [`aliumutidiz/frame-rust`](https
 ## Install (Arch / CachyOS — KDE Plasma 6 Wayland)
 
 ### 1. Prebuilt Release (Fastest)
-Download **`wallforge-v2.6.0-linux-x86_64.tar.gz`** from **[GitHub Releases](https://github.com/SnoozeWalknn/frame-rust/releases/latest)**:
+Download **`wallforge-v2.6.0-linux-x86_64.tar.gz`** from **[GitHub Releases](https://github.com/SnoozeWalknn/WallForge/releases/latest)**:
 
 ```bash
 sudo pacman -S --needed gtk3 gtk-layer-shell webkit2gtk-4.1 mpv ffmpeg libpulse pipewire-pulse
@@ -68,8 +68,8 @@ cd wallforge-v2.6.0-linux-x86_64
 ### 2. Build From Source
 ```bash
 sudo pacman -S --needed rust gtk3 gtk-layer-shell webkit2gtk-4.1 mpv ffmpeg libpulse pipewire-pulse
-git clone https://github.com/SnoozeWalknn/frame-rust.git
-cd frame-rust
+git clone https://github.com/SnoozeWalknn/WallForge.git
+cd WallForge
 RUSTFLAGS="-C target-cpu=native" cargo build --release -p frame-daemon -p frame-ui -p frame-tools
 ./linux/install.sh
 ```
