@@ -66,7 +66,6 @@ impl WallpaperLibraryEntry {
             WallpaperType::Scene => "Scene",
             WallpaperType::Video => "Video",
             WallpaperType::Web => "Web",
-            WallpaperType::Application => "Application",
             WallpaperType::Preset => "Preset",
             WallpaperType::Live2D => "Live2D",
             WallpaperType::Music => "Music",
@@ -477,7 +476,11 @@ fn try_add_wallpaper_dir(
         return;
     }
     match WallpaperLibraryEntry::from_dir(dir, source) {
-        Ok(entry) => out.entries.push(entry),
+        Ok(entry) => {
+            if !entry.project.is_application_wallpaper() {
+                out.entries.push(entry);
+            }
+        }
         Err(err) => out
             .warnings
             .push(format!("skipped `{}`: {err}", dir.display())),

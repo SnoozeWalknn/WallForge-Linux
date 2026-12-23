@@ -10,26 +10,14 @@ use std::collections::HashMap;
 #[cfg(windows)]
 use std::path::Path;
 use std::path::PathBuf;
-#[cfg(windows)]
-use std::sync::atomic::Ordering;
-#[cfg(windows)]
-use std::time::{Duration, Instant};
 
-#[cfg(windows)]
-use frame_desktop_host::{
-    AppWallpaperConfig, DesktopHost, DesktopHostConfig, EmbeddedAppWallpaper, FullscreenPauseScope,
-    PausePolicy, SurfaceCompositionHint, SystemTrayIcon, TrayCommand,
-    enable_per_monitor_dpi_awareness,
-};
 use frame_scene::{AppSettings, scan_wallpaper_library};
 #[cfg(windows)]
 use frame_scene::{WallpaperProject, WallpaperType};
 
 use crate::parse_str_flag;
 #[cfg(windows)]
-use crate::{
-    cmd_run_video, has_flag, install_ctrlc_flag, live2d, parse_opt_u64_flag, phase3, phase4b,
-};
+use crate::{cmd_run_video, has_flag, live2d, parse_opt_u64_flag, phase3, phase4b};
 
 /// `frame-tools list-library [--extra-dir <path>] [--type scene|video|web|application]`
 pub(crate) fn cmd_list_library(args: &[String]) -> Result<(), String> {
@@ -64,12 +52,11 @@ pub(crate) fn cmd_list_library(args: &[String]) -> Result<(), String> {
         println!("  - {}", root.display());
     }
     println!(
-        "Wallpapers: {} total (Scene={}, Video={}, Web={}, Application={})",
+        "Wallpapers: {} total (Scene={}, Video={}, Web={})",
         filtered.len(),
         counts.get("Scene").copied().unwrap_or(0),
         counts.get("Video").copied().unwrap_or(0),
         counts.get("Web").copied().unwrap_or(0),
-        counts.get("Application").copied().unwrap_or(0),
     );
     println!();
     println!(
@@ -116,179 +103,6 @@ pub(crate) fn cmd_show_config(args: &[String]) -> Result<(), String> {
     let pretty = settings.to_pretty_json()?;
     println!("Config path: {} (exists={exists})", path.display());
     println!("{pretty}");
-    Ok(())
-}
-
-/// `frame-tools run-app <app-dir-or-exe> [--seconds N] [--synthetic] [--no-pause] [--no-tray]`
-#[cfg(windows)]
-pub(crate) fn cmd_run_app(args: &[String]) -> Result<(), String> {
-    let input = args
-        .first()
-        .filter(|a| !a.starts_with("--"))
-        .map(PathBuf::from)
-        .ok_or_else(|| {
-            "Usage: frame-tools run-app <app-dir-or-exe> [--seconds N] [--synthetic] [--no-pause] [--no-tray]"
-                .to_string()
-        })?;
-
-    let (exe_path, working_dir, title) = resolve_app_input(&input)?;
-    let max_seconds = parse_opt_u64_flag(args, "--seconds");
-    let synthetic = has_flag(args, "--synthetic");
-    let no_pause = has_flag(args, "--no-pause") || synthetic;
-    let no_tray = has_flag(args, "--no-tray") || synthetic;
-
-    let dpi_status = enable_per_monitor_dpi_awareness();
-    let stop_flag = install_ctrlc_flag()?;
-
-    let saved_settings =
-        AppSettings::load_or_default(&AppSettings::default_path()).unwrap_or_default();
-    let pause_policy = if no_pause {
-        PausePolicy::disabled()
-    } else {
-        crate::build_pause_policy(&saved_settings, FullscreenPauseScope::PerMonitor)
-    };
-
-    let mut host = DesktopHost::new(DesktopHostConfig {
-        composition_hint: SurfaceCompositionHint::LayeredChild,
-        pause_policy,
-        enable_raw_mouse_input: false,
-        synthetic_host: synthetic,
-        target_monitor: parse_str_flag(args, "--monitor").map(str::to_string),
-        ..DesktopHostConfig::default()
-    })
-    .map_err(|e| e.to_string())?;
-
-    let first_win = host
-        .windows()
-        .first()
-        .ok_or_else(|| "no monitor windows created by DesktopHost".to_string())?;
-    let monitor_dev = first_win.monitor().device_name.clone();
-
-    let mut app_cfg = AppWallpaperConfig::new(exe_path.clone());
-    app_cfg.working_dir = Some(working_dir);
-    let mut embedded =
-        EmbeddedAppWallpaper::launch_into(first_win, &app_cfg).map_err(|e| e.to_string())?;
-
-    let mut tray = if !no_tray {
-        SystemTrayIcon::new(&format!("frame-rust — {title}")).ok()
-    } else {
-        None
-    };
-
-    println!("=== frame-rust Phase 5 Application Wallpaper Runner ===");
-    println!("Title        : {title}");
-    println!("Executable   : {}", exe_path.display());
-    println!(
-        "Child PID    : {} (HWND=0x{:X})",
-        embedded.pid(),
-        embedded.child_hwnd_isize()
-    );
-    println!("DPI          : {dpi_status:?}");
-    println!("Host Mode    : {:?}", host.embed_target().mode);
-    println!("Monitor      : {monitor_dev}");
-    println!("System Tray  : {}", tray.is_some());
-    println!("Press Ctrl-C or right-click the tray icon -> Exit to stop cleanly.");
-
-    let ready_event = parse_str_flag(args, "--ready-event");
-    if let Some(ev) = ready_event {
-        frame_desktop_host::signal_named_event(ev);
-    }
-    frame_desktop_host::lower_process_priority_below_normal();
-    frame_desktop_host::trim_process_working_set();
-
-    let start = Instant::now();
-    let pause_poll_interval = Duration::from_millis(500);
-    let mut last_pause_check = Instant::now();
-    let mut manual_paused = false;
-    let mut was_paused = false;
-
-    while !stop_flag.load(Ordering::Acquire) {
-        if let Some(limit) = max_seconds
-            && start.elapsed() >= Duration::from_secs(limit)
-        {
-            break;
-        }
-
-        if let Some(ref mut t) = tray {
-            for cmd in t.poll_commands() {
-                match cmd {
-                    TrayCommand::OpenUi | TrayCommand::NextWallpaper => {}
-                    TrayCommand::TogglePause => {
-                        manual_paused = !manual_paused;
-                        t.update_status(
-                            manual_paused,
-                            false,
-                            &format!(
-                                "frame-rust — {title}{}",
-                                if manual_paused { " (Paused)" } else { "" }
-                            ),
-                        );
-                    }
-                    TrayCommand::ToggleMute => {}
-                    TrayCommand::Reload => {
-                        println!("Reloading application wallpaper...");
-                        drop(embedded);
-                        let win = host
-                            .windows()
-                            .first()
-                            .ok_or_else(|| "monitor window unavailable on reload".to_string())?;
-                        embedded = EmbeddedAppWallpaper::launch_into(win, &app_cfg)
-                            .map_err(|e| e.to_string())?;
-                    }
-                    TrayCommand::Exit => {
-                        stop_flag.store(true, Ordering::Release);
-                    }
-                }
-            }
-        }
-
-        if !embedded.is_alive() {
-            println!("Embedded application exited on its own.");
-            break;
-        }
-
-        let check_pause = last_pause_check.elapsed() >= pause_poll_interval;
-        if check_pause {
-            last_pause_check = Instant::now();
-        }
-        let ev = host.poll_events(check_pause).map_err(|e| e.to_string())?;
-        if ev.quit_requested {
-            break;
-        }
-        if !ev.topology_diff.is_empty()
-            && let Some(win) = host
-                .windows()
-                .iter()
-                .find(|w| w.monitor().device_name == monitor_dev)
-                .or_else(|| host.windows().first())
-        {
-            embedded.resize(win.monitor().bounds.width(), win.monitor().bounds.height());
-        }
-
-        let auto_paused = ev
-            .pause_states
-            .get(&monitor_dev)
-            .is_some_and(|r| r.is_paused());
-        let is_paused = manual_paused || auto_paused;
-        embedded.set_paused(is_paused);
-        if is_paused && !was_paused {
-            was_paused = true;
-            frame_desktop_host::trim_process_working_set();
-        } else if !is_paused {
-            was_paused = false;
-        }
-
-        host.wait_for_events(500);
-    }
-
-    // Strict drop order: terminate embedded app & remove tray icon BEFORE destroying host HWNDs.
-    drop(embedded);
-    drop(tray);
-    drop(host);
-    println!(
-        "Clean application wallpaper shutdown complete ({:.2}s).",
-        start.elapsed().as_secs_f64()
-    );
     Ok(())
 }
 
@@ -436,10 +250,6 @@ pub(crate) fn cmd_run_wallpaper(args: &[String]) -> Result<(), String> {
             }
             forward_common_flags(flag_args, &mut fwd);
             phase3::cmd_run_web(&fwd)
-        }
-        WallpaperType::Application => {
-            forward_common_flags(flag_args, &mut fwd);
-            cmd_run_app(&fwd)
         }
         WallpaperType::Live2D => {
             fwd.push("--fps".into());
@@ -710,47 +520,10 @@ fn detect_wallpaper_type(path: &Path) -> Result<WallpaperType, String> {
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "gif" | "png" | "jpg" | "jpeg" | "webp"
         | "bmp" => Ok(WallpaperType::Video),
         "html" | "htm" => Ok(WallpaperType::Web),
-        "exe" => Ok(WallpaperType::Application),
         _ => Err(format!(
             "cannot infer wallpaper type from file extension `{}`",
             path.display()
         )),
-    }
-}
-
-#[cfg(windows)]
-fn resolve_app_input(input: &Path) -> Result<(PathBuf, PathBuf, String), String> {
-    if input.is_dir() {
-        let proj = WallpaperProject::load_from_dir(input).map_err(|e| e.to_string())?;
-        if !proj.raw_type.is_empty() && proj.wallpaper_type() != WallpaperType::Application {
-            return Err(format!(
-                "`{}` has project type `{}` (expected `application`)",
-                input.display(),
-                proj.raw_type
-            ));
-        }
-        let exe = proj.resolve_entry_path(input).map_err(|e| e.to_string())?;
-        let title = if proj.title.trim().is_empty() {
-            exe.file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("Application")
-                .to_string()
-        } else {
-            proj.title
-        };
-        Ok((exe, input.to_path_buf(), title))
-    } else {
-        let wd = input
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("."));
-        let title = input
-            .file_stem()
-            .and_then(|n| n.to_str())
-            .unwrap_or("Application")
-            .to_string();
-        Ok((input.to_path_buf(), wd, title))
     }
 }
 

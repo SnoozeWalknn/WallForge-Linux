@@ -21,8 +21,6 @@ pub enum DesktopHostError {
     NoMonitorsFound,
     /// A window handle was invalid or null when a non-null handle was required.
     InvalidWindowHandle(&'static str),
-    /// Launching or embedding an external application wallpaper failed.
-    AppEmbed(String),
     /// The named feature has no implementation on this operating system yet.
     Unsupported(&'static str),
     /// The GNOME Shell extension that places wallpaper windows is not installed or not enabled.
@@ -47,7 +45,6 @@ impl fmt::Display for DesktopHostError {
             }
             Self::NoMonitorsFound => write!(f, "No active display monitors found"),
             Self::InvalidWindowHandle(ctx) => write!(f, "Invalid window handle: {ctx}"),
-            Self::AppEmbed(msg) => write!(f, "Application wallpaper error: {msg}"),
             Self::Unsupported(feature) => write!(f, "{feature} is not supported on Linux yet"),
             Self::GnomeExtensionMissing => write!(
                 f,

@@ -115,20 +115,18 @@ fn main() -> ExitCode {
         "list-library" => phase5::cmd_list_library(&args[1..]),
         "show-config" => phase5::cmd_show_config(&args[1..]),
         #[cfg(windows)]
-        "run-app" => phase5::cmd_run_app(&args[1..]),
-        #[cfg(windows)]
         "run-wallpaper" => phase5::cmd_run_wallpaper(&args[1..]),
         #[cfg(all(not(windows), not(target_os = "linux")))]
         "probe-desktop" | "test-gdi-embed" | "bench-wgpu-24h2" | "run-color" | "run-video"
         | "video-thumb" | "bench-video" | "run-scene" | "run-live2d" | "run-music" | "run-web"
-        | "test-web-shim" | "probe-audio" | "run-app" | "run-wallpaper" => Err(format!(
+        | "test-web-shim" | "probe-audio" | "run-wallpaper" => Err(format!(
             "{cmd} is unsupported on this platform; only headless commands are available"
         )),
         #[cfg(target_os = "linux")]
         "probe-desktop" | "test-gdi-embed" | "bench-wgpu-24h2" | "bench-video" | "run-music"
-        | "run-web" | "test-web-shim" | "probe-audio" | "run-app" | "run-wallpaper" => Err(
-            format!("{cmd} is unsupported on this platform; only headless commands are available"),
-        ),
+        | "run-web" | "test-web-shim" | "probe-audio" | "run-wallpaper" => Err(format!(
+            "{cmd} is unsupported on this platform; only headless commands are available"
+        )),
         "help" | "--help" | "-h" => {
             print_help();
             Ok(())
@@ -1521,12 +1519,8 @@ fn print_help() {
            test-web-shim [--seconds N] Live WebView2 + WE JS API round-trip smoke test\n  \
            list-library [options]      Discover Steam Workshop, WE default presets & custom wallpapers\n    \
              --extra-dir <path>        Scan an additional local wallpaper folder\n    \
-             --type <kind>             Filter by scene|video|web|application\n  \
+             --type <kind>             Filter by scene|video|web\n  \
            show-config [--config <p>]  Print persistent %APPDATA%\\frame-rust\\settings.json\n  \
-           run-app <path> [options]    Embed an Application wallpaper (.exe or WE folder) behind icons\n    \
-             --seconds N               Auto-exit after N seconds\n    \
-             --no-tray                 Disable system tray icon\n    \
-             --synthetic               Use synthetic 24H2 host window\n  \
            run-wallpaper [query] [opt] Unified launcher by Workshop ID, title, path, or saved config\n    \
              --save                    Save wallpaper, FPS, volume, and mute to settings.json\n    \
              --fps N / --volume 0..100 / --mute / --no-tray"
@@ -1550,7 +1544,7 @@ fn print_help() {
         Unsupported commands:
           probe-desktop, test-gdi-embed, bench-wgpu-24h2, run-color, run-video,
           bench-video, run-scene, run-live2d, run-web, test-web-shim, probe-audio,
-          run-app, run-wallpaper"
+          run-wallpaper"
     );
 }
 
@@ -1708,7 +1702,7 @@ fn print_help() {
           run-video <video-gif-image-or-project-dir> [--seconds N] [--monitor NAME] [--backend software] [--mute]
         Unsupported commands:
           probe-desktop, test-gdi-embed, bench-wgpu-24h2, bench-video, run-web,
-          test-web-shim, probe-audio, run-app, run-wallpaper"
+          test-web-shim, probe-audio, run-wallpaper"
     );
 }
 

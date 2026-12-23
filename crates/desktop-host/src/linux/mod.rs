@@ -23,7 +23,7 @@ use crate::{DesktopHostError, Result};
 
 pub use host::DesktopHost;
 pub use monitor::enumerate_monitors;
-pub use unsupported::{EmbeddedAppWallpaper, Synthetic24h2Host, SystemTrayIcon};
+pub use unsupported::{Synthetic24h2Host, SystemTrayIcon};
 pub use window::WallpaperWindow;
 
 /// Embedding strategy a Linux desktop host can use to place wallpaper windows behind the shell.

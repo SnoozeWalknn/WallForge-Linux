@@ -430,7 +430,7 @@ pub fn pick_wallpaper_file_dialog(owner: Option<HWND>, language: &str) -> Option
         "All Supported Wallpapers",
     ));
     let f_all_s = encode_wide(
-        "*.mp4;*.mkv;*.webm;*.mov;*.avi;*.gif;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.html;*.htm;*.exe;*.pkg;*.json;*.zip;*.7z",
+        "*.mp4;*.mkv;*.webm;*.mov;*.avi;*.gif;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.html;*.htm;*.pkg;*.json;*.zip;*.7z",
     );
     let f_vid_n = encode_wide(tr_or(
         language,
@@ -444,12 +444,8 @@ pub fn pick_wallpaper_file_dialog(owner: Option<HWND>, language: &str) -> Option
         "Images (*.png, *.jpg, *.webp)",
     ));
     let f_img_s = encode_wide("*.png;*.jpg;*.jpeg;*.webp;*.bmp");
-    let f_web_n = encode_wide(tr_or(
-        language,
-        "dialog.filter.web",
-        "Web & Application (*.html, *.exe)",
-    ));
-    let f_web_s = encode_wide("*.html;*.htm;*.exe");
+    let f_web_n = encode_wide(tr_or(language, "dialog.filter.web", "Web (*.html, *.htm)"));
+    let f_web_s = encode_wide("*.html;*.htm");
     let f_scn_n = encode_wide(tr_or(
         language,
         "dialog.filter.scene",

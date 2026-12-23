@@ -320,17 +320,6 @@ fn detect_extracted_entry(root: &Path) -> Option<DetectedEntry> {
             rel_entry: rel.clone(),
         });
     }
-    // 5. Application `.exe`
-    if let Some(rel) = files
-        .iter()
-        .find(|p| p.to_ascii_lowercase().ends_with(".exe"))
-    {
-        return Some(DetectedEntry {
-            we_type: "application",
-            kind_label: "Application",
-            rel_entry: rel.clone(),
-        });
-    }
     None
 }
 

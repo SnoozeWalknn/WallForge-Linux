@@ -1850,16 +1850,7 @@ impl SceneRenderer {
             script_assigns(source, ".alpha") || script_assigns(source, ".color")
         });
 
-        let ortho_w = doc
-            .general
-            .orthogonalprojection
-            .as_ref()
-            .map_or(1920, |o| o.width.max(1));
-        let ortho_h = doc
-            .general
-            .orthogonalprojection
-            .as_ref()
-            .map_or(1080, |o| o.height.max(1));
+        let (ortho_w, ortho_h) = resolve_ortho_canvas_size(&doc, assets);
         let active_cam_obj = doc
             .objects
             .iter()
@@ -2948,6 +2939,7 @@ impl SceneRenderer {
                                 color[0] * brightness,
                                 color[1] * brightness,
                                 color[2] * brightness,
+                                alpha,
                             ];
                             let _ = renderer.sync_text_tinted_if_changed(
                                 gpu,
@@ -3320,10 +3312,12 @@ impl SceneRenderer {
             let mut base_textures: Vec<Arc<GpuTexture>> = Vec::new();
             let mut spritesheet_anim: Option<SpriteSheetAnim> = None;
             let mut spritesheet_pages: Vec<Arc<GpuTexture>> = Vec::new();
+            let material_wants_spritesheet = material_enables_spritesheet(&mat_pass.combos);
             for (slot_idx, tex_slot) in mat_pass.textures.iter().enumerate() {
                 if let Some(tex_ref) = tex_slot {
                     if slot_idx == 0
                         && !is_compose
+                        && material_wants_spritesheet
                         && let Some((resolved, bytes)) = assets.read_texture_bytes(tex_ref)
                         && let Ok(parsed_tex) = TexFile::from_bytes(&bytes)
                         && let Some(sheet) = parsed_tex.spritesheet.as_ref()
@@ -6579,6 +6573,7 @@ impl SceneRenderer {
                     c[0] * layer.brightness,
                     c[1] * layer.brightness,
                     c[2] * layer.brightness,
+                    layer_alpha,
                 ];
                 let rt = runtime_text.borrow();
                 let has_pixels = match rt.as_deref() {
@@ -6812,9 +6807,7 @@ impl SceneRenderer {
                             | PassGeometry::LocalComposeCapture
                             | PassGeometry::PuppetMesh,
                         ) => (
-                            if layer.fullscreen
-                                && matches!(self.camera_mode, SceneCameraMode::Perspective { .. })
-                            {
+                            if layer.fullscreen {
                                 layer.local_ortho
                             } else {
                                 world_mvp
@@ -7910,9 +7903,11 @@ fn load_dynamic_asset_template(
     let mut base_textures: Vec<Arc<GpuTexture>> = Vec::new();
     let mut spritesheet_anim: Option<SpriteSheetAnim> = None;
     let mut spritesheet_pages: Vec<Arc<GpuTexture>> = Vec::new();
+    let material_wants_spritesheet = material_enables_spritesheet(&mat_pass.combos);
     for (slot_idx, tex_slot) in mat_pass.textures.iter().enumerate() {
         if let Some(tex_ref) = tex_slot {
             if slot_idx == 0
+                && material_wants_spritesheet
                 && let Some((resolved, bytes)) = assets.read_texture_bytes(tex_ref)
                 && let Ok(parsed_tex) = TexFile::from_bytes(&bytes)
                 && let Some(sheet) = parsed_tex.spritesheet.as_ref()
@@ -11600,6 +11595,57 @@ fn load_object_model_and_pass(
     (model, pass)
 }
 
+fn material_enables_spritesheet(combos: &BTreeMap<String, Value>) -> bool {
+    combos.iter().any(|(k, v)| {
+        k.eq_ignore_ascii_case("SPRITESHEET")
+            && v.as_i64()
+                .or_else(|| v.as_f64().map(|f| f as i64))
+                .or_else(|| v.as_bool().map(i64::from))
+                .unwrap_or(0)
+                != 0
+    })
+}
+
+fn resolve_ortho_canvas_size(doc: &SceneDocument, assets: &SceneAssetSource) -> (u32, u32) {
+    if let Some(o) = doc.general.orthogonalprojection.as_ref()
+        && o.width > 0
+        && o.height > 0
+    {
+        return (o.width, o.height);
+    }
+    let mut best: Option<(u32, u32)> = None;
+    let mut best_area: u64 = 0;
+    for obj in &doc.objects {
+        let Some(img_path) = obj.image.as_deref() else {
+            continue;
+        };
+        if obj.fullscreen == Some(true) || img_path.to_ascii_lowercase().contains("fullscreenlayer")
+        {
+            continue;
+        }
+        let dims = obj
+            .size
+            .as_deref()
+            .and_then(parse_vec2_str)
+            .filter(|s| s[0] >= 1.0 && s[1] >= 1.0)
+            .map(|s| (s[0].round() as u32, s[1].round() as u32))
+            .or_else(|| {
+                let text = assets.read_text(img_path)?;
+                let m = ModelDefinition::parse_str(&text).ok()?;
+                let (w, h) = (m.width?, m.height?);
+                (w >= 1.0 && h >= 1.0).then_some((w.round() as u32, h.round() as u32))
+            });
+        if let Some((w, h)) = dims {
+            let area = u64::from(w) * u64::from(h);
+            if area > best_area {
+                best_area = area;
+                best = Some((w, h));
+            }
+        }
+    }
+    best.unwrap_or((1920, 1080))
+}
+
 fn resolve_layer_size(
     obj: &SceneObject,
     model: Option<&ModelDefinition>,
@@ -13449,5 +13495,144 @@ void main() {
             right[0] > 200 && right[2] < 30,
             "expected flipped right red, got {right:?}"
         );
+    }
+
+    #[test]
+    fn fullscreen_layer_in_wide_ortho_scene_does_not_double_crop() {
+        let gpu = headless_gpu();
+        // 192x64 (3:1) ortho canvas with a 32x32 red square centered at (96, 32) and a fullscreen
+        // effect pass whose vertex shader multiplies by `g_ModelViewProjectionMatrix` (like
+        // `blur_combine.vert` / `motionblur_combine.vert`, issue #109).
+        let red_tex =
+            build_synthetic_tex_v3(0, 0, 4, 4, 4, 4, -1, false, &[255, 0, 0, 255].repeat(16));
+        let white_tex = build_synthetic_tex_v3(
+            0,
+            0,
+            4,
+            4,
+            4,
+            4,
+            -1,
+            false,
+            &[255, 255, 255, 255].repeat(16),
+        );
+        let scene_json = br#"{
+            "general": {
+                "orthogonalprojection": { "width": 192, "height": 64 },
+                "clearcolor": "0 0 0"
+            },
+            "objects": [
+                {
+                    "name": "CenterSquare",
+                    "image": "models/red.json",
+                    "origin": "96 32 0",
+                    "size": "32 32"
+                },
+                {
+                    "name": "FullscreenPost",
+                    "image": "models/util/fullscreenlayer.json",
+                    "origin": "96 32 0",
+                    "size": "192 64",
+                    "effects": [{
+                        "file": "effects/passthrough/effect.json",
+                        "visible": true
+                    }]
+                }
+            ]
+        }"#;
+        let effect_json = br#"{"passes":[{"material":"materials/effects/passthrough.json"}]}"#;
+        let effect_mat = br#"{"passes":[{"shader":"effects/passthrough","blending":"normal","textures":["_rt_FullFrameBuffer"]}]}"#;
+        let vert = br#"attribute vec3 a_Position;
+attribute vec2 a_TexCoord;
+uniform mat4 g_ModelViewProjectionMatrix;
+varying vec2 v_TexCoord;
+void main() {
+    gl_Position = mul(vec4(a_Position, 1.0), g_ModelViewProjectionMatrix);
+    v_TexCoord = a_TexCoord;
+}"#;
+        let frag = br#"uniform sampler2D g_Texture0;
+varying vec2 v_TexCoord;
+void main() {
+    gl_FragColor = texSample2D(g_Texture0, v_TexCoord);
+}"#;
+        let pkg_bytes = build_synthetic_pkg(
+            "PKGV0002",
+            &[
+                ("scene.json", scene_json),
+                ("models/red.json", br#"{"material":"materials/red.json"}"#),
+                (
+                    "materials/red.json",
+                    br#"{"passes":[{"shader":"genericimage2","textures":["red"]}]}"#,
+                ),
+                ("materials/red.tex", &red_tex),
+                (
+                    "models/util/fullscreenlayer.json",
+                    br#"{"material":"materials/util/fullscreen.json","fullscreen":true}"#,
+                ),
+                (
+                    "materials/util/fullscreen.json",
+                    br#"{"passes":[{"shader":"genericimage2","textures":["white"]}]}"#,
+                ),
+                ("materials/white.tex", &white_tex),
+                ("effects/passthrough/effect.json", effect_json),
+                ("materials/effects/passthrough.json", effect_mat),
+                ("shaders/effects/passthrough.vert", vert),
+                ("shaders/effects/passthrough.frag", frag),
+            ],
+        );
+        let pkg = PkgArchive::from_bytes(pkg_bytes).unwrap();
+        let assets = SceneAssetSource::from_parts(Some(pkg), None, None);
+
+        // Render 192x64 scene onto a 64x64 viewport (Cover shows the center 64x64 slice,
+        // where the 32x32 square spans x=[16..48], y=[16..48]).
+        let renderer = SceneRenderer::load_offscreen_for_viewport(&gpu, &assets, Some((64, 64)))
+            .expect("load wide ortho scene with fullscreen pass");
+        let rgba = renderer.render_to_rgba(&gpu, 64, 64, 0.0, None).unwrap();
+        let color_at = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * 64 + x) * 4;
+            [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+        };
+        // Center must be red; x=4 (outside [16..48]) must remain black (not stretched 3x wide).
+        let center = color_at(32, 32);
+        let outside_left = color_at(4, 32);
+        assert!(
+            center[0] > 200,
+            "expected red square center, got {center:?}"
+        );
+        assert!(
+            outside_left[0] < 30,
+            "expected unstretched black margin at x=4, got {outside_left:?}"
+        );
+    }
+
+    #[test]
+    fn material_spritesheet_combo_controls_texs_animation() {
+        let empty = BTreeMap::new();
+        assert!(!material_enables_spritesheet(&empty));
+
+        let mut disabled = BTreeMap::new();
+        disabled.insert("SPRITESHEET".to_string(), Value::from(0));
+        assert!(!material_enables_spritesheet(&disabled));
+
+        let mut enabled = BTreeMap::new();
+        enabled.insert("spritesheet".to_string(), Value::from(1));
+        assert!(material_enables_spritesheet(&enabled));
+    }
+
+    #[test]
+    fn ortho_canvas_uses_largest_image_when_projection_omits_dimensions() {
+        let doc = SceneDocument::parse_str(
+            r#"{
+                "general": { "orthogonalprojection": { "auto": true } },
+                "objects": [
+                    { "name": "Small", "image": "models/small.json", "size": "256 256" },
+                    { "name": "Bg", "image": "models/bg.json", "size": "2560 1440" },
+                    { "name": "Fs", "image": "models/util/fullscreenlayer.json", "size": "7680 4320" }
+                ]
+            }"#,
+        )
+        .unwrap();
+        let assets = SceneAssetSource::from_parts(None, None, None);
+        assert_eq!(resolve_ortho_canvas_size(&doc, &assets), (2560, 1440));
     }
 }

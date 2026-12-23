@@ -363,6 +363,7 @@ pub fn parse_published_file_details_json(
     let mut tags = Vec::new();
     let mut wallpaper_type = "Scene".to_string();
     let mut resolution = None;
+    let mut is_application = false;
     if let Some(arr) = detail.get("tags").and_then(Value::as_array) {
         for t in arr {
             let name = t
@@ -375,7 +376,10 @@ pub fn parse_published_file_details_json(
                 continue;
             }
             match name {
-                "Scene" | "Video" | "Web" | "Application" => {
+                "Application" => {
+                    is_application = true;
+                }
+                "Scene" | "Video" | "Web" => {
                     wallpaper_type = name.to_string();
                 }
                 r if r.contains(" x ") || r.contains("4K") || r.contains("Dual") => {
@@ -385,6 +389,9 @@ pub fn parse_published_file_details_json(
                 other => tags.push(other.to_string()),
             }
         }
+    }
+    if is_application {
+        return Err("Application wallpapers are not supported.".to_string());
     }
 
     let item = WorkshopItem {
@@ -899,6 +906,7 @@ pub fn parse_workshop_html(
         let mut wallpaper_type = "Scene".to_string();
         let mut resolution = None;
 
+        let mut is_application = false;
         if let Some(arr) = entry.get("tags").and_then(Value::as_array) {
             for t in arr {
                 let name = t
@@ -911,7 +919,10 @@ pub fn parse_workshop_html(
                     continue;
                 }
                 match name {
-                    "Scene" | "Video" | "Web" | "Application" => {
+                    "Application" => {
+                        is_application = true;
+                    }
+                    "Scene" | "Video" | "Web" => {
                         wallpaper_type = name.to_string();
                     }
                     r if r.contains(" x ") || r.contains("4K") || r.contains("Dual") => {
@@ -921,6 +932,10 @@ pub fn parse_workshop_html(
                     other => tags.push(other.to_string()),
                 }
             }
+        }
+
+        if is_application {
+            continue;
         }
 
         if query.hide_anime && tags.iter().any(|t| t.eq_ignore_ascii_case("anime")) {

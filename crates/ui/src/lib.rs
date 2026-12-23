@@ -15,7 +15,6 @@ pub mod protocol;
 pub mod sources;
 pub mod static_wallpaper;
 pub mod supervisor;
-pub mod updater;
 pub mod window;
 pub mod workshop;
 pub mod youtube;

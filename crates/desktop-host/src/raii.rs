@@ -1,11 +1,23 @@
 //! RAII wrappers for Win32 handles so OS resources cannot leak.
 
-use windows::Win32::Foundation::{HINSTANCE, HWND};
+use std::ffi::c_void;
+use std::mem::size_of;
+use std::os::windows::io::AsRawHandle;
+use std::process::Child;
+
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HINSTANCE, HWND};
 use windows::Win32::Graphics::Gdi::{DeleteObject, HBRUSH, HDC, HGDIOBJ, ReleaseDC};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject,
+};
 use windows::Win32::System::Power::{HPOWERNOTIFY, UnregisterPowerSettingNotification};
 use windows::Win32::System::RemoteDesktop::WTSUnRegisterSessionNotification;
 use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, IsWindow, UnregisterClassW};
 use windows::core::PCWSTR;
+
+use crate::error::{Result, win32_err};
 
 /// Owns a Win32 `HWND` and destroys it via `DestroyWindow` on drop.
 #[derive(Debug)]
@@ -213,4 +225,60 @@ impl Drop for PowerNotifyGuard {
 #[must_use]
 pub fn to_wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Public RAII Win32 Job Object that terminates all assigned child processes when dropped.
+pub struct KillOnCloseJob(HANDLE);
+
+impl KillOnCloseJob {
+    /// Creates an anonymous Job Object configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
+    pub fn create() -> Result<Self> {
+        // SAFETY: Creating an anonymous Job Object requires no external pointers; the returned
+        // handle is owned by `KillOnCloseJob` and closed on drop.
+        let handle = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
+            .map_err(|e| win32_err("CreateJobObjectW", e))?;
+
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+
+        // SAFETY: `info` is a valid, stack-allocated `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`
+        // matching `JobObjectExtendedLimitInformation` and its exact byte size.
+        let res = unsafe {
+            SetInformationJobObject(
+                handle,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast::<c_void>(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if let Err(err) = res {
+            // SAFETY: `handle` is valid and not yet wrapped in `Self`.
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+            return Err(win32_err("SetInformationJobObject", err));
+        }
+        Ok(Self(handle))
+    }
+
+    /// Assigns a live child process to this Job Object.
+    pub fn assign_child(&self, child: &Child) -> Result<()> {
+        let proc_handle = HANDLE(child.as_raw_handle());
+        // SAFETY: Both `self.0` (Job Object) and `proc_handle` (live `std::process::Child`)
+        // are valid Win32 handles for the duration of this call.
+        unsafe { AssignProcessToJobObject(self.0, proc_handle) }
+            .map_err(|e| win32_err("AssignProcessToJobObject", e))
+    }
+}
+
+impl Drop for KillOnCloseJob {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() && !self.0.0.is_null() {
+            // SAFETY: `self.0` is owned exclusively by this guard; closing it triggers
+            // `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` for any remaining child processes.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
 }

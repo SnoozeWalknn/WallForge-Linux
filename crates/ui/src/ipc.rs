@@ -16,7 +16,6 @@ use serde_json::Value;
 use crate::catalog::CatalogItem;
 use crate::sources::{ExternalSourceQuery, ExternalWallpaperItem};
 use crate::supervisor::SupervisorStatus;
-use crate::updater::UpdateCheckResult;
 use crate::window::WindowsAccentPalette;
 use crate::workshop::WorkshopQuery;
 
@@ -237,9 +236,6 @@ pub enum UiRequest {
         /// Match Windows lock screen image to a still of the active live wallpaper (#57).
         #[serde(default)]
         sync_windows_lockscreen: Option<bool>,
-        /// Automatically check GitHub Releases for updates on startup.
-        #[serde(default)]
-        check_for_updates: Option<bool>,
         /// Playlist auto-rotation interval in minutes (`0` = disabled).
         playlist_interval_minutes: Option<u32>,
         /// Rotate only through Favorite wallpapers.
@@ -367,20 +363,6 @@ pub enum UiRequest {
         #[serde(default)]
         apply: bool,
     },
-    /// Manually trigger a GitHub Releases update check.
-    CheckForUpdates,
-    /// Download and launch a newer `.msi` installer (or open the release page).
-    InstallUpdate {
-        /// Direct GitHub `.msi` download URL, if available.
-        #[serde(default)]
-        msi_url: Option<String>,
-        /// Suggested `.msi` filename.
-        #[serde(default)]
-        msi_name: Option<String>,
-        /// Fallback GitHub release HTML URL.
-        #[serde(default)]
-        release_url: Option<String>,
-    },
     /// Open a validated `https://` or `steam://` URL in the OS handler.
     OpenExternalUrl {
         /// Target URL.
@@ -477,12 +459,8 @@ pub struct UiStateSnapshot {
     pub app_version: String,
     /// Whether a local Steam Wallpaper Engine installation/workshop folder was detected.
     pub we_installed: bool,
-    /// Whether this binary is running from a portable ZIP extraction rather than an MSI install.
-    pub is_portable_install: bool,
     /// Built-in 100% free MIT live wallpaper catalog entries.
     pub catalog: Vec<CatalogItem>,
-    /// Latest auto-update check snapshot, if completed.
-    pub update_info: Option<UpdateCheckResult>,
     /// Optional transient feedback banner message.
     pub toast: Option<UiToast>,
 }
@@ -754,8 +732,6 @@ pub struct UiSettingsDto {
     pub sync_windows_wallpaper: bool,
     /// Match Windows lock screen image to a still of the active live wallpaper (#57).
     pub sync_windows_lockscreen: bool,
-    /// Automatically check GitHub Releases for newer versions on startup.
-    pub check_for_updates: bool,
     /// Whether the user has completed or skipped the first-run setup wizard.
     pub onboarding_completed: bool,
     /// Whether the user has dismissed the Steam Workshop first-visit info guide.
@@ -807,7 +783,6 @@ impl From<&AppSettings> for UiSettingsDto {
             start_with_windows: s.start_with_windows,
             sync_windows_wallpaper: s.sync_windows_wallpaper,
             sync_windows_lockscreen: s.sync_windows_lockscreen,
-            check_for_updates: s.check_for_updates,
             onboarding_completed: s.onboarding_completed,
             workshop_notice_dismissed: s.workshop_notice_dismissed,
             playlist_interval_minutes: s.playlist_interval_minutes,
@@ -936,6 +911,12 @@ fn imported_path_to_ui(
 ) -> Option<UiWallpaperItem> {
     if path.is_dir() {
         let project = frame_scene::WallpaperProject::load_from_dir(path).ok();
+        if project
+            .as_ref()
+            .is_some_and(frame_scene::WallpaperProject::is_application_wallpaper)
+        {
+            return None;
+        }
         let title = project
             .as_ref()
             .map(|p| p.title.trim())
@@ -953,7 +934,6 @@ fn imported_path_to_ui(
                 frame_scene::WallpaperType::Scene => "Scene",
                 frame_scene::WallpaperType::Video => "Video",
                 frame_scene::WallpaperType::Web => "Web",
-                frame_scene::WallpaperType::Application => "Application",
                 frame_scene::WallpaperType::Live2D => "Live2D",
                 frame_scene::WallpaperType::Music => "Music",
                 _ => "Scene",
@@ -1082,9 +1062,9 @@ fn imported_path_to_ui(
     } else {
         match ext.as_str() {
             "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "wmv" => ("Video", true),
-            "gif" | "png" | "jpg" | "jpeg" | "webp" | "bmp" => ("Video", true),
+            "gif" => ("GIF", true),
+            "png" | "jpg" | "jpeg" | "webp" | "bmp" => ("Image", true),
             "html" | "htm" => ("Web", false),
-            "exe" => ("Application", false),
             "pkg" | "json" => ("Scene", false),
             _ => return None,
         }

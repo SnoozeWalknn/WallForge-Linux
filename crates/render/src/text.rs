@@ -173,7 +173,7 @@ pub struct TextQuadRenderer {
     pipeline: wgpu::RenderPipeline,
     gpu_res: RefCell<TextGpuResources>,
     last_text: RefCell<Option<String>>,
-    last_tint: RefCell<Option<[u8; 3]>>,
+    last_tint: RefCell<Option<[u8; 4]>>,
 }
 
 impl TextQuadRenderer {
@@ -544,24 +544,25 @@ impl TextQuadRenderer {
     /// Re-rasterizes glyphs and uploads the GPU texture ONLY when `text` differs from the
     /// previously uploaded string. Returns `true` if there is visible content to draw.
     pub fn sync_text_if_changed(&self, gpu: &GpuContext, text: &str) -> bool {
-        self.sync_text_tinted_if_changed(gpu, text, [1.0, 1.0, 1.0])
+        self.sync_text_tinted_if_changed(gpu, text, [1.0, 1.0, 1.0, 1.0])
     }
 
-    /// Re-rasterizes glyphs tinted by `tint_rgb` (`color * brightness`) and uploads the GPU
-    /// texture ONLY when either `text` or the quantized RGB tint changed. Used by effect-bearing
-    /// Text layers whose downstream effect shaders sample `g_Texture0` directly without a `g_Color`
-    /// uniform (#93).
+    /// Re-rasterizes glyphs tinted by `tint_rgba` (`color * brightness`, `alpha`) and uploads the
+    /// GPU texture ONLY when either `text` or the quantized RGBA tint changed. Used by
+    /// effect-bearing Text layers whose downstream effect shaders sample `g_Texture0` directly
+    /// without a `g_Color` / `g_Alpha` uniform (#93, #106).
     pub fn sync_text_tinted_if_changed(
         &self,
         gpu: &GpuContext,
         text: &str,
-        tint_rgb: [f32; 3],
+        tint_rgba: [f32; 4],
     ) -> bool {
         let is_empty = text.is_empty() && !self.config.opaque_background;
         let q_tint = [
-            (tint_rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
-            (tint_rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
-            (tint_rgb[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (tint_rgba[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (tint_rgba[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (tint_rgba[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (tint_rgba[3].clamp(0.0, 1.0) * 255.0).round() as u8,
         ];
         let changed = self.last_text.borrow().as_deref() != Some(text)
             || *self.last_tint.borrow() != Some(q_tint);
@@ -910,7 +911,15 @@ pub fn rasterize_text_rgba(
     height: u32,
     out_rgba: &mut [u8],
 ) {
-    rasterize_text_rgba_tinted(font, cfg, text, width, height, [255, 255, 255], out_rgba);
+    rasterize_text_rgba_tinted(
+        font,
+        cfg,
+        text,
+        width,
+        height,
+        [255, 255, 255, 255],
+        out_rgba,
+    );
 }
 
 fn rasterize_text_rgba_tinted(
@@ -919,7 +928,7 @@ fn rasterize_text_rgba_tinted(
     text: &str,
     width: u32,
     height: u32,
-    glyph_rgb: [u8; 3],
+    glyph_rgba: [u8; 4],
     out_rgba: &mut [u8],
 ) {
     let w = width as usize;
@@ -934,7 +943,7 @@ fn rasterize_text_rgba_tinted(
             px[0] = r;
             px[1] = g;
             px[2] = b;
-            px[3] = 255;
+            px[3] = glyph_rgba[3];
         }
     } else {
         out_rgba.fill(0);
@@ -1041,19 +1050,21 @@ fn rasterize_text_rgba_tinted(
                     let a = f32::from(cov_gamma) / 255.0;
                     let inv = 1.0 - a;
                     out_rgba[dst_idx] =
-                        (f32::from(glyph_rgb[0]) * a + f32::from(out_rgba[dst_idx]) * inv) as u8;
-                    out_rgba[dst_idx + 1] = (f32::from(glyph_rgb[1]) * a
+                        (f32::from(glyph_rgba[0]) * a + f32::from(out_rgba[dst_idx]) * inv) as u8;
+                    out_rgba[dst_idx + 1] = (f32::from(glyph_rgba[1]) * a
                         + f32::from(out_rgba[dst_idx + 1]) * inv)
                         as u8;
-                    out_rgba[dst_idx + 2] = (f32::from(glyph_rgb[2]) * a
+                    out_rgba[dst_idx + 2] = (f32::from(glyph_rgba[2]) * a
                         + f32::from(out_rgba[dst_idx + 2]) * inv)
                         as u8;
-                    out_rgba[dst_idx + 3] = 255;
+                    out_rgba[dst_idx + 3] = glyph_rgba[3];
                 } else {
-                    out_rgba[dst_idx] = glyph_rgb[0];
-                    out_rgba[dst_idx + 1] = glyph_rgb[1];
-                    out_rgba[dst_idx + 2] = glyph_rgb[2];
-                    out_rgba[dst_idx + 3] = out_rgba[dst_idx + 3].max(cov_gamma);
+                    let scaled_a =
+                        ((u16::from(cov_gamma) * u16::from(glyph_rgba[3]) + 127) / 255) as u8;
+                    out_rgba[dst_idx] = glyph_rgba[0];
+                    out_rgba[dst_idx + 1] = glyph_rgba[1];
+                    out_rgba[dst_idx + 2] = glyph_rgba[2];
+                    out_rgba[dst_idx + 3] = out_rgba[dst_idx + 3].max(scaled_a);
                 }
             }
         }
@@ -1204,5 +1215,66 @@ fn cjk_date_text_rasterizes_glyphs_via_system_fallback_even_with_latin_primary_f
     assert!(
         non_zero_alpha > 200,
         "expected CJK fallback glyphs to paint visible pixels, got {non_zero_alpha}"
+    );
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn tinted_text_rasterization_scales_glyph_alpha() {
+    let Some(latin_bytes) = load_system_font_candidates(&[
+        r"C:\Windows\Fonts\segoeui.ttf",
+        r"C:\Windows\Fonts\arial.ttf",
+    ]) else {
+        return;
+    };
+    let font = Font::from_bytes(latin_bytes, FontSettings::default()).expect("latin font");
+    let cfg = TextLayerConfig {
+        initial_text: String::new(),
+        box_size: [128.0, 64.0],
+        padding: 0.0,
+        point_size: 16.0,
+        align_h: TextAlignH::Left,
+        align_v: TextAlignV::Top,
+        max_width: None,
+        max_rows: None,
+        use_ellipsis: false,
+        opaque_background: false,
+        bg_color: [0.0; 3],
+    };
+    let mut full = vec![0u8; 128 * 64 * 4];
+    let mut half = vec![0u8; 128 * 64 * 4];
+    let mut zero = vec![0u8; 128 * 64 * 4];
+    rasterize_text_rgba_tinted(&font, &cfg, "Hi", 128, 64, [255, 255, 255, 255], &mut full);
+    rasterize_text_rgba_tinted(&font, &cfg, "Hi", 128, 64, [255, 255, 255, 128], &mut half);
+    rasterize_text_rgba_tinted(&font, &cfg, "Hi", 128, 64, [255, 255, 255, 0], &mut zero);
+    let max_full = full
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| p[3])
+        .max()
+        .unwrap_or(0);
+    let max_half = half
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| p[3])
+        .max()
+        .unwrap_or(0);
+    let max_zero = zero
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| p[3])
+        .max()
+        .unwrap_or(0);
+    assert!(max_full > 200, "expected opaque glyphs, got {max_full}");
+    assert!(
+        max_half > 80 && max_half <= 130,
+        "expected half-alpha glyphs, got {max_half}"
+    );
+    assert_eq!(
+        max_zero, 0,
+        "expected zero-alpha glyphs to be fully transparent"
     );
 }

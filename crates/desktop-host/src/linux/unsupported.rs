@@ -6,8 +6,8 @@
 
 use std::convert::Infallible;
 
-use super::{DesktopEmbedTarget, WallpaperWindow};
-use crate::{AppWallpaperConfig, DesktopHostError, PixelRect, Result, TrayCommand};
+use super::DesktopEmbedTarget;
+use crate::{DesktopHostError, PixelRect, Result, TrayCommand};
 
 /// Synthetic Windows 24H2 test harness. Uninhabited on Linux.
 #[derive(Debug)]
@@ -89,56 +89,6 @@ impl SystemTrayIcon {
 
     /// Drains queued tray commands.
     pub fn poll_commands(&mut self) -> Vec<TrayCommand> {
-        match self.never {}
-    }
-}
-
-/// Embedded application wallpaper process. Uninhabited on Linux.
-pub struct EmbeddedAppWallpaper {
-    never: Infallible,
-}
-
-impl Drop for EmbeddedAppWallpaper {
-    /// Never runs: the type is uninhabited. The impl keeps `drop(..)` meaningful to callers,
-    /// as on Windows where these types own OS resources.
-    fn drop(&mut self) {
-        match self.never {}
-    }
-}
-
-impl EmbeddedAppWallpaper {
-    /// Always returns `Err(Unsupported("application wallpaper"))`.
-    pub fn launch_into(host_window: &WallpaperWindow, cfg: &AppWallpaperConfig) -> Result<Self> {
-        let _ = (host_window, cfg);
-        Err(DesktopHostError::Unsupported("application wallpaper"))
-    }
-
-    /// Returns the child process ID.
-    #[must_use]
-    pub fn pid(&self) -> u32 {
-        match self.never {}
-    }
-
-    /// Returns the embedded child window handle as `isize`.
-    #[must_use]
-    pub fn child_hwnd_isize(&self) -> isize {
-        match self.never {}
-    }
-
-    /// Returns `true` if the child process and its window are still alive.
-    pub fn is_alive(&mut self) -> bool {
-        match self.never {}
-    }
-
-    /// Resizes the embedded application window to `(width, height)`.
-    pub fn resize(&mut self, width: u32, height: u32) {
-        let _ = (width, height);
-        match self.never {}
-    }
-
-    /// Pauses or resumes the embedded application.
-    pub fn set_paused(&mut self, paused: bool) {
-        let _ = paused;
         match self.never {}
     }
 }

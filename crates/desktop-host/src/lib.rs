@@ -2,8 +2,6 @@
 //! multi-monitor lifecycle, DPI handling, fullscreen/battery pause, and input forwarding).
 
 #[cfg(windows)]
-pub mod app_embed;
-#[cfg(windows)]
 pub mod embed;
 #[cfg_attr(
     all(not(windows), not(target_os = "linux")),
@@ -33,8 +31,6 @@ pub mod window;
 mod linux;
 
 #[cfg(windows)]
-pub use app_embed::{EmbeddedAppWallpaper, KillOnCloseJob, reparent_window_into_host};
-#[cfg(windows)]
 pub use embed::{
     DesktopEmbedTarget, DesktopHierarchySnapshot, EmbeddingMode, attach_window_to_desktop,
     inspect_desktop_hierarchy, list_top_level_shell_windows, probe_and_prepare_desktop,
@@ -63,29 +59,26 @@ pub use pause::{
 #[cfg(windows)]
 pub use pause::{query_battery_saver_active, query_on_battery_power, sample_live_pause_signals};
 #[cfg(windows)]
+pub use raii::KillOnCloseJob;
+#[cfg(windows)]
 pub use tray::{SystemTrayIcon, TrayLabels};
 #[cfg(windows)]
 pub use window::{Synthetic24h2Host, WallpaperWindow};
 
 #[cfg(target_os = "linux")]
 pub use linux::{
-    DesktopEmbedTarget, DesktopHierarchySnapshot, DesktopHost, EmbeddedAppWallpaper, EmbeddingMode,
-    NativeWindowHandle, Synthetic24h2Host, SystemTrayIcon, WallpaperWindow,
-    enable_per_monitor_dpi_awareness, enumerate_monitors, inspect_desktop_hierarchy,
-    list_top_level_shell_windows, lower_process_priority_below_normal,
-    lower_process_tree_priority_below_normal, poll_left_mouse_button, probe_and_prepare_desktop,
-    refresh_desktop_surface, signal_named_event, trim_process_tree_working_sets,
-    trim_process_working_set,
+    DesktopEmbedTarget, DesktopHierarchySnapshot, DesktopHost, EmbeddingMode, NativeWindowHandle,
+    Synthetic24h2Host, SystemTrayIcon, WallpaperWindow, enable_per_monitor_dpi_awareness,
+    enumerate_monitors, inspect_desktop_hierarchy, list_top_level_shell_windows,
+    lower_process_priority_below_normal, lower_process_tree_priority_below_normal,
+    poll_left_mouse_button, probe_and_prepare_desktop, refresh_desktop_surface, signal_named_event,
+    trim_process_tree_working_sets, trim_process_working_set,
 };
 
 #[cfg(any(windows, target_os = "linux"))]
 use std::collections::HashMap;
 #[cfg(any(windows, target_os = "linux"))]
-use std::path::{Path, PathBuf};
-#[cfg(any(windows, target_os = "linux"))]
 use std::sync::Arc;
-#[cfg(any(windows, target_os = "linux"))]
-use std::time::Duration;
 
 #[cfg(any(windows, target_os = "linux"))]
 /// High-level events produced by [`DesktopHost::poll_events`].
@@ -193,34 +186,6 @@ pub struct EmbeddedWindowInspection {
     pub prev_in_z_order: Option<isize>,
     /// Actual screen bounds reported by `GetWindowRect`.
     pub screen_rect: Option<PixelRect>,
-}
-
-#[cfg(any(windows, target_os = "linux"))]
-/// Configuration for launching and embedding an Application wallpaper executable.
-#[derive(Debug, Clone)]
-pub struct AppWallpaperConfig {
-    /// Path to the executable (`.exe`).
-    pub executable: PathBuf,
-    /// Optional working directory (defaults to executable's parent directory).
-    pub working_dir: Option<PathBuf>,
-    /// Optional command-line arguments passed to the application.
-    pub args: Vec<String>,
-    /// Maximum time to wait for the child process to create a visible top-level window.
-    pub window_discover_timeout: Duration,
-}
-
-#[cfg(any(windows, target_os = "linux"))]
-impl AppWallpaperConfig {
-    /// Creates a config targeting `executable` with a 5-second window discovery timeout.
-    #[must_use]
-    pub fn new(executable: PathBuf) -> Self {
-        Self {
-            working_dir: executable.parent().map(Path::to_path_buf),
-            executable,
-            args: Vec::new(),
-            window_discover_timeout: Duration::from_secs(5),
-        }
-    }
 }
 
 /// Hints Windows to trim unused load-time heap pages from this process's working set

@@ -600,7 +600,6 @@ fn classify_wallpaper(path: &Path) -> WallpaperType {
             WallpaperType::Other("image".to_string())
         }
         "html" | "htm" => WallpaperType::Web,
-        "exe" => WallpaperType::Application,
         _ => {
             if path
                 .file_name()
@@ -781,10 +780,10 @@ fn capture_still_for_wallpaper(
             // Dynamic Now Playing overlay has no meaningful static still.
             return Ok(None);
         }
-        WallpaperType::Web | WallpaperType::Application | WallpaperType::Preset => {}
+        WallpaperType::Web | WallpaperType::Preset => {}
     }
 
-    // Fallback for Web, Application, or failed captures: use `project.json` preview image.
+    // Fallback for Web or failed captures: use `project.json` preview image.
     if let Some(preview) =
         resolve_project_preview(wallpaper_path).or_else(|| resolve_project_preview(&effective_path))
     {

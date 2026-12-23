@@ -71,8 +71,6 @@ pub enum WallpaperType {
     Video,
     /// HTML/CSS/JS web wallpaper (`index.html`).
     Web,
-    /// Standalone Windows executable wallpaper (`.exe`).
-    Application,
     /// User-saved preset referencing another wallpaper.
     Preset,
     /// Native Live2D Cubism 3/4/5 model wallpaper (`*.model3.json`).
@@ -91,7 +89,6 @@ impl WallpaperType {
             "scene" => Self::Scene,
             "video" => Self::Video,
             "web" => Self::Web,
-            "application" => Self::Application,
             "preset" => Self::Preset,
             "live2d" => Self::Live2D,
             "music" => Self::Music,
@@ -222,11 +219,17 @@ impl WallpaperProject {
                 "json" | "pkg" => WallpaperType::Scene,
                 "html" | "htm" => WallpaperType::Web,
                 "mp4" | "mkv" | "webm" | "mov" | "avi" | "gif" => WallpaperType::Video,
-                "exe" => WallpaperType::Application,
                 _ => parsed,
             };
         }
         parsed
+    }
+
+    /// Returns `true` if this project describes an unsupported Application (`.exe`) wallpaper.
+    #[must_use]
+    pub fn is_application_wallpaper(&self) -> bool {
+        self.raw_type.trim().eq_ignore_ascii_case("application")
+            || self.file.trim().to_ascii_lowercase().ends_with(".exe")
     }
 
     /// Returns the referenced base wallpaper ID/path for a preset wallpaper (`dependency` or string `preset`).
@@ -402,12 +405,6 @@ fn infer_dir_entry(dir: &Path) -> Option<(&'static str, String)> {
             .any(|ext| low.ends_with(ext))
     }) {
         return Some(("video", vid.clone()));
-    }
-    if let Some(exe) = entries
-        .iter()
-        .find(|n| n.to_ascii_lowercase().ends_with(".exe"))
-    {
-        return Some(("application", exe.clone()));
     }
     None
 }
