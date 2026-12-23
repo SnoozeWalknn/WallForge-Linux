@@ -1,5 +1,11 @@
-//! Simple Linux single-instance PID lockfile guard (`~/.cache/frame-rust/frame-ui.pid`).
+//! Linux single-instance PID lockfile guard (`~/.cache/frame-rust/frame-ui.pid`).
+//!
+//! Verifies `/proc/<pid>/cmdline` belongs to `wallforge`/`frame-ui`/`frame-rust` so stale PIDs
+//! never block launch, and sends `show` over `$XDG_RUNTIME_DIR/frame-rust.sock` when waking an
+//! already-running instance.
 
+use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
 /// Holds the active PID lockfile and removes it on drop.
@@ -8,8 +14,8 @@ pub struct SingleInstanceGuard {
 }
 
 impl SingleInstanceGuard {
-    /// Attempts to claim the single-instance lockfile. Returns `Ok(None)` if another live
-    /// `frame-ui` process already owns it.
+    /// Attempts to claim the single-instance lockfile. Returns `Ok(None)` after signaling the
+    /// live existing instance to show its window.
     pub fn acquire() -> Result<Option<Self>, String> {
         let base = std::env::var_os("XDG_CACHE_HOME")
             .map(PathBuf::from)
@@ -27,13 +33,34 @@ impl SingleInstanceGuard {
         if let Ok(raw) = std::fs::read_to_string(&path)
             && let Ok(pid) = raw.trim().parse::<u32>()
             && pid != std::process::id()
-            && PathBuf::from(format!("/proc/{pid}")).is_dir()
+            && is_wallforge_ui_pid(pid)
         {
+            signal_existing_instance_show();
             return Ok(None);
         }
 
         std::fs::write(&path, std::process::id().to_string()).map_err(|e| e.to_string())?;
         Ok(Some(Self { path }))
+    }
+}
+
+fn is_wallforge_ui_pid(pid: u32) -> bool {
+    let Ok(bytes) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    (text.contains("wallforge") || text.contains("frame-ui") || text.contains("frame-rust"))
+        && !text.contains("--steam-bridge")
+}
+
+fn signal_existing_instance_show() {
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let sock = base.join("frame-rust.sock");
+    if let Ok(mut stream) = UnixStream::connect(sock) {
+        let _ = writeln!(stream, "show");
+        let _ = stream.flush();
     }
 }
 

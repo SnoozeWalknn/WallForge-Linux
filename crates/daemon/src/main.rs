@@ -184,13 +184,13 @@ mod linux_daemon {
             std::thread::sleep(Duration::from_millis(50));
         }
 
+        // Clean shutdown of UI & daemon socket; leave the active wallpaper running in its
+        // independent systemd scope (users stop wallpapers explicitly with the Stop button).
         if let Some(mut ui) = state.ui_child.take() {
             let _ = ui.kill();
             let _ = ui.wait();
         }
-        state.stop_all_workers(false);
         let _ = std::fs::remove_file(&sock_path);
-        let _ = std::fs::remove_file(hot_swap_socket_path());
         let _ = std::fs::remove_file(daemon_state_file());
     }
 
@@ -205,6 +205,21 @@ mod linux_daemon {
             if let Some(path) = saved
                 && path.exists()
             {
+                // If a detached `frame-tools` worker is already alive from before a daemon
+                // restart, adopt it instead of spawning a duplicate wallpaper process.
+                if has_live_detached_worker() {
+                    self.workers.insert(
+                        "all".to_string(),
+                        WorkerSlot {
+                            child: None,
+                            path: path.clone(),
+                            recent_crashes: Vec::new(),
+                        },
+                    );
+                    self.active_path = Some(path);
+                    self.paused = false;
+                    return;
+                }
                 let mon = (default_mon != "default").then_some(default_mon.as_str());
                 self.apply_wallpaper(path, mon);
             }
@@ -225,10 +240,11 @@ mod linux_daemon {
                 && is_scene_wallpaper(&path)
                 && let Some(existing) = self.workers.get_mut("all")
                 && is_scene_wallpaper(&existing.path)
-                && existing
+                && (existing
                     .child
                     .as_mut()
                     .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+                    || has_live_detached_worker())
                 && try_send_hot_swap(&path)
             {
                 existing.path = path.clone();
@@ -247,6 +263,7 @@ mod linux_daemon {
             let mon_arg = (slot != "all").then_some(slot.as_str());
             match spawn_frame_tools(&path, mon_arg, &self.settings) {
                 Ok(child) => {
+                    record_worker_pid(child.id());
                     set_plasma_plugin(true);
                     self.workers.insert(
                         slot,
@@ -275,6 +292,7 @@ mod linux_daemon {
             for w in self.workers.values_mut() {
                 kill_child(w.child.take());
             }
+            stop_detached_workers();
             let _ = std::fs::remove_file(hot_swap_socket_path());
             if clear_active {
                 self.workers.clear();
@@ -319,12 +337,11 @@ mod linux_daemon {
         }
 
         fn respawn_all(&mut self) {
-            for w in self.workers.values_mut() {
-                kill_child(w.child.take());
-            }
+            self.stop_all_workers(false);
             for (slot, w) in &mut self.workers {
                 let mon = (slot != "all").then_some(slot.as_str());
                 if let Ok(child) = spawn_frame_tools(&w.path, mon, &self.settings) {
+                    record_worker_pid(child.id());
                     w.child = Some(child);
                 }
             }
@@ -544,6 +561,7 @@ mod linux_daemon {
                     }
                     let mon = (slot != "all").then_some(slot.as_str());
                     if let Ok(child) = spawn_frame_tools(&w.path, mon, &self.settings) {
+                        record_worker_pid(child.id());
                         w.child = Some(child);
                     }
                 }
@@ -628,6 +646,59 @@ mod linux_daemon {
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
             .unwrap_or_else(std::env::temp_dir);
         base.join("frame-rust").join("daemon_state.json")
+    }
+
+    fn worker_pids_file() -> PathBuf {
+        let base = std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+            .unwrap_or_else(std::env::temp_dir);
+        base.join("frame-rust").join("worker.pids")
+    }
+
+    fn is_frame_tools_pid(pid: u32) -> bool {
+        std::fs::read(format!("/proc/{pid}/cmdline"))
+            .map(|b| String::from_utf8_lossy(&b).contains("frame-tools"))
+            .unwrap_or(false)
+    }
+
+    fn read_live_detached_pids() -> Vec<u32> {
+        std::fs::read_to_string(worker_pids_file())
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.trim().parse::<u32>().ok())
+            .filter(|&pid| is_frame_tools_pid(pid))
+            .collect()
+    }
+
+    fn has_live_detached_worker() -> bool {
+        !read_live_detached_pids().is_empty()
+    }
+
+    fn record_worker_pid(pid: u32) {
+        let path = worker_pids_file();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let mut pids = read_live_detached_pids();
+        if !pids.contains(&pid) {
+            pids.push(pid);
+        }
+        let content: String = pids.iter().map(|p| format!("{p}\n")).collect();
+        let _ = std::fs::write(path, content);
+    }
+
+    fn stop_detached_workers() {
+        for pid in read_live_detached_pids() {
+            let _ = Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let _ = std::fs::remove_file(worker_pids_file());
     }
 
     fn hot_swap_socket_path() -> PathBuf {
@@ -802,7 +873,17 @@ mod linux_daemon {
             _ => None,
         };
 
-        let mut cmd = if let Some(n) = nice_val {
+        let use_scope = Path::new("/usr/bin/systemd-run").is_file();
+        let mut cmd = if use_scope {
+            let mut c = Command::new("systemd-run");
+            c.args(["--user", "--scope", "--quiet", "--"]);
+            if let Some(n) = nice_val {
+                c.args(["nice", "-n", n]).arg(&bin);
+            } else {
+                c.arg(&bin);
+            }
+            c
+        } else if let Some(n) = nice_val {
             let mut c = Command::new("nice");
             c.args(["-n", n]).arg(&bin);
             c

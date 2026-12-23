@@ -545,17 +545,19 @@ impl UiApp {
         window.set_icon_name(Some("wallforge"));
         window.add(&webview);
 
+        let daemon_backed = self.daemon_backed;
         let has_tray = self.tray.is_some();
         let quit_on_close = Rc::clone(&self.quit_requested);
         let hidden_on_close = Rc::clone(&self.window_hidden_event);
+        // Always return `Propagation::Stop` so GTK never destroys `window` behind our back;
+        // `destroy_window_to_tray()` performs the single explicit `hide()` + `destroy()`.
         window.connect_delete_event(move |_win, _| {
-            if has_tray {
+            if has_tray && !daemon_backed {
                 *hidden_on_close.borrow_mut() = true;
-                glib::Propagation::Stop
             } else {
                 *quit_on_close.borrow_mut() = true;
-                glib::Propagation::Proceed
             }
+            glib::Propagation::Stop
         });
 
         UiWindow { window, webview }
@@ -578,8 +580,19 @@ impl UiApp {
 
     fn destroy_window_to_tray(&mut self) {
         if let Some(ui) = self.ui.take() {
-            ui.window.close();
+            ui.webview.stop_loading();
+            ui.window.hide();
+            // SAFETY: `self.ui` exclusively owns this top-level GTK3 window, and
+            // `connect_delete_event` always returns `Propagation::Stop` so it has not
+            // already been destroyed. Calling `destroy()` bypasses `delete-event` and
+            // immediately tears down the Wayland surface and WebKitWebProcess.
+            unsafe {
+                ui.window.destroy();
+            }
             drop(ui);
+            while gtk::events_pending() {
+                gtk::main_iteration_do(false);
+            }
         }
         self.stop_steam_bridge();
     }
@@ -614,13 +627,11 @@ impl UiApp {
     }
 
     fn hide_window_to_tray(&mut self) {
-        if self.daemon_backed {
+        if self.daemon_backed || self.tray.is_none() {
             *self.quit_requested.borrow_mut() = true;
             return;
         }
-        if self.tray.is_some() {
-            self.destroy_window_to_tray();
-        }
+        self.destroy_window_to_tray();
     }
 
     fn resume_saved_wallpaper(&mut self) {
@@ -846,7 +857,10 @@ impl UiApp {
                     self.push_state_to_ui();
                 }
                 "next" | "next-wallpaper" => self.advance_playlist(),
-                "toggle-ui" | "show" => {
+                "show" | "open-ui" => {
+                    self.show_window();
+                }
+                "toggle-ui" => {
                     if self.ui.is_some() {
                         self.hide_window_to_tray();
                     } else {

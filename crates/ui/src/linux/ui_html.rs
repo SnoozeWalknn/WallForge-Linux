@@ -1964,11 +1964,19 @@ document.getElementById("addBlockBtn").onclick = () => {
   renderBlocklistModal();
 };
 document.getElementById("openDevtoolsBtn").onclick = () => send({ cmd: "openDevtools" });
-document.getElementById("resetAllBtn").onclick = () => {
-  if (confirm("Reset all WallForge settings, playlists, and wallpaper properties to defaults?")) {
-    send({ cmd: "resetAllSettings" });
-    closeModals();
+let resetArmedUntil = 0;
+document.getElementById("resetAllBtn").onclick = (e) => {
+  const now = Date.now();
+  if (now > resetArmedUntil) {
+    resetArmedUntil = now + 4000;
+    e.target.textContent = "Click again to confirm RESET";
+    setTimeout(() => { if (Date.now() >= resetArmedUntil) e.target.textContent = "RESET"; }, 4100);
+    return;
   }
+  resetArmedUntil = 0;
+  e.target.textContent = "RESET";
+  send({ cmd: "resetAllSettings" });
+  closeModals();
 };
 document.getElementById("abOpenConfigBtn").onclick = () => send({ cmd: "openConfigDir" });
 document.getElementById("abOpenLogBtn").onclick = () => send({ cmd: "openLogFile" });
@@ -2101,6 +2109,20 @@ document.getElementById("plLoadBtn").onclick = () => {
 document.getElementById("openFileBtn").onclick = () => send({ cmd: "openLocalFile" });
 document.getElementById("okBtn").onclick = () => send({ cmd: "okAndHide", selectedPath, monitor: activeMonitorArg() });
 document.getElementById("cancelBtn").onclick = () => send({ cmd: "hideToTray" });
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    const open = document.querySelectorAll(".modal-backdrop.open");
+    if (open.length > 0) {
+      open.forEach(m => m.classList.remove("open"));
+    } else {
+      send({ cmd: "hideToTray" });
+    }
+  }
+});
+document.querySelectorAll(".modal-backdrop").forEach(m => {
+  m.addEventListener("click", (e) => { if (e.target === m) m.classList.remove("open"); });
+});
 
 send({ cmd: "ready" });
 </script>
