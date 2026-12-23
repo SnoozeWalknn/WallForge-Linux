@@ -1,106 +1,73 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <!-- Squircle dark slate-blue base -->
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1e2c3d"/>
-      <stop offset="55%" stop-color="#131c27"/>
-      <stop offset="100%" stop-color="#0b1118"/>
+    <linearGradient id="wfBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1b2636"/>
+      <stop offset="55%" stop-color="#111824"/>
+      <stop offset="100%" stop-color="#090e16"/>
     </linearGradient>
 
-    <!-- Subtle top-lit steel-blue rim -->
-    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.75"/>
-      <stop offset="50%" stop-color="#3b82c4" stop-opacity="0.35"/>
-      <stop offset="100%" stop-color="#1e3a5f" stop-opacity="0.6"/>
+    <linearGradient id="wfBorder" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.85"/>
+      <stop offset="50%" stop-color="#3b82f6" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#f97316" stop-opacity="0.8"/>
     </linearGradient>
 
-    <!-- Inner monitor canvas backdrop -->
-    <linearGradient id="screenBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0c1522"/>
-      <stop offset="100%" stop-color="#142336"/>
-    </linearGradient>
-
-    <!-- Kinetic cyan-blue live wallpaper wave -->
-    <linearGradient id="wave1" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="55%" stop-color="#3b82c4"/>
-      <stop offset="100%" stop-color="#1d4ed8"/>
-    </linearGradient>
-
-    <!-- Secondary deep wave -->
-    <linearGradient id="wave2" x1="100%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.85"/>
-      <stop offset="60%" stop-color="#2563eb" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.2"/>
-    </linearGradient>
-
-    <!-- Forge ember glow -->
-    <linearGradient id="ember" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#f97316"/>
-      <stop offset="50%" stop-color="#fbbf24"/>
-      <stop offset="100%" stop-color="#fef08a"/>
-    </linearGradient>
-
-    <radialGradient id="emberGlow" cx="68%" cy="36%" r="36%">
-      <stop offset="0%" stop-color="#fb923c" stop-opacity="0.55"/>
-      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    <radialGradient id="wfHalo" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#f97316" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#090e16" stop-opacity="0"/>
     </radialGradient>
 
-    <linearGradient id="glass" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
-      <stop offset="40%" stop-color="#ffffff" stop-opacity="0.03"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    <!-- Left cool cyan-blue stroke of the forged W -->
+    <linearGradient id="wfCool" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#2563eb"/>
     </linearGradient>
 
-    <clipPath id="screenClip">
-      <rect x="82" y="108" width="348" height="236" rx="22"/>
-    </clipPath>
+    <!-- Right molten forge amber-orange stroke of the W -->
+    <linearGradient id="wfForge" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ea580c"/>
+      <stop offset="55%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#fde047"/>
+    </linearGradient>
 
-    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
-      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.55"/>
-    </filter>
+    <!-- Center bridge blending cool -> hot -->
+    <linearGradient id="wfBridge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#fb923c"/>
+    </linearGradient>
   </defs>
 
-  <!-- Outer rounded squircle container -->
-  <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#bg)"/>
-  <rect x="23" y="23" width="466" height="466" rx="105" fill="none" stroke="url(#rim)" stroke-width="5"/>
+  <!-- Outer obsidian squircle -->
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#wfBg)"/>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="none" stroke="url(#wfBorder)" stroke-width="6"/>
 
-  <!-- Subtle top glass sheen -->
-  <path d="M128 24 H384 A104 104 0 0 1 488 128 V210 Q256 260 24 210 V128 A104 104 0 0 1 128 24 Z" fill="url(#glass)"/>
+  <!-- Soft radial ambient glow -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#wfHalo)"/>
 
-  <!-- Monitor bezel + stand -->
-  <g filter="url(#softShadow)">
-    <!-- Stand base -->
-    <rect x="224" y="352" width="64" height="36" rx="6" fill="#2a3d52"/>
-    <rect x="172" y="382" width="168" height="18" rx="9" fill="#3b5470"/>
-    <rect x="172" y="382" width="168" height="6" rx="3" fill="#60a5fa" opacity="0.35"/>
+  <!-- Inner subtle desktop viewport frame -->
+  <rect x="64" y="76" width="384" height="304" rx="34" fill="#0c131f" stroke="#293d54" stroke-width="4"/>
 
-    <!-- Outer frame -->
-    <rect x="68" y="94" width="376" height="264" rx="30" fill="#223245" stroke="#4c7eb0" stroke-width="4"/>
-    <!-- Screen area -->
-    <rect x="82" y="108" width="348" height="236" rx="22" fill="url(#screenBg)"/>
-  </g>
+  <!-- Symmetric sculpted folded-ribbon "W" monogram -->
+  <!-- Left cyan wing -->
+  <polygon points="108,134 162,134 204,284 204,324 152,324" fill="url(#wfCool)"/>
+  <!-- Center-left ascending stroke -->
+  <polygon points="152,324 204,324 256,222 256,166" fill="url(#wfBridge)"/>
+  <!-- Center-right descending stroke -->
+  <polygon points="256,166 256,222 308,324 360,324" fill="url(#wfForge)"/>
+  <!-- Right molten orange wing -->
+  <polygon points="308,284 350,134 404,134 360,324 308,324" fill="url(#wfForge)"/>
 
-  <!-- Live wallpaper canvas inside the monitor -->
-  <g clip-path="url(#screenClip)">
-    <!-- Ambient radial glow -->
-    <rect x="82" y="108" width="348" height="236" fill="url(#emberGlow)"/>
+  <!-- Crisp specular highlights on both wings -->
+  <path d="M116 142 L156 142 L195 278" fill="none" stroke="#e0f2fe" stroke-width="5" stroke-linecap="round" opacity="0.72"/>
+  <path d="M356 142 L396 142 L354 314" fill="none" stroke="#fef08a" stroke-width="5" stroke-linecap="round" opacity="0.78"/>
 
-    <!-- Back kinetic wave -->
-    <path d="M62 285 C135 200, 215 170, 290 218 C355 258, 395 190, 450 155 L450 360 L62 360 Z" fill="url(#wave2)"/>
+  <!-- Forge spark diamond cleanly floated above right crest -->
+  <path d="M394 86 L400 104 L418 110 L400 116 L394 134 L388 116 L370 110 L388 104 Z" fill="#fde047"/>
 
-    <!-- Foreground sculpted W-crest / forge wave -->
-    <path d="M62 315 C115 245, 160 250, 205 295 C245 335, 290 215, 345 195 C385 180, 415 215, 450 205 L450 365 L62 365 Z" fill="url(#wave1)"/>
-
-    <!-- Crisp luminous ribbon highlight -->
-    <path d="M72 308 C122 242, 165 248, 208 290 C248 328, 292 212, 346 193 C386 179, 416 212, 446 203" fill="none" stroke="#bae6fd" stroke-width="4.5" stroke-linecap="round" opacity="0.85"/>
-
-    <!-- Forge 4-point spark star (the "Forge" signature) -->
-    <path d="M326 140 L335 168 L363 177 L335 186 L326 214 L317 186 L289 177 L317 168 Z" fill="url(#ember)"/>
-    <!-- Smaller trailing ember sparks -->
-    <circle cx="272" cy="154" r="5" fill="#fde047" opacity="0.9"/>
-    <circle cx="378" cy="148" r="3.5" fill="#fb923c" opacity="0.85"/>
-    <circle cx="250" cy="196" r="3" fill="#7dd3fc" opacity="0.85"/>
-  </g>
+  <!-- Minimal sleek monitor base bar (grounds it as a desktop wallpaper engine) -->
+  <rect x="196" y="400" width="120" height="16" rx="8" fill="#2c4159"/>
+  <rect x="216" y="400" width="80" height="6" rx="3" fill="#38bdf8" opacity="0.55"/>
 </svg>

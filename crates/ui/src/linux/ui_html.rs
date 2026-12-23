@@ -557,7 +557,17 @@ pub(crate) const UI_HTML: &str = r##"<!doctype html>
   <!-- 1. Top Navigation Bar -->
   <nav class="topnav">
     <div class="brand">
-      <svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5v2h3v2H8v-2h3v-2H6a2 2 0 0 1-2-2V5zm2 0v10h12V5H6z"/></svg>
+      <svg viewBox="0 0 512 512" style="width:22px;height:22px;border-radius:5px;">
+        <defs>
+          <linearGradient id="wfC" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7dd3fc"/><stop offset="100%" stop-color="#2563eb"/></linearGradient>
+          <linearGradient id="wfF" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#ea580c"/><stop offset="100%" stop-color="#fde047"/></linearGradient>
+        </defs>
+        <rect x="16" y="16" width="480" height="480" rx="112" fill="#111824" stroke="#38bdf8" stroke-width="18"/>
+        <polygon points="104,132 160,132 204,284 204,328 150,328" fill="url(#wfC)"/>
+        <polygon points="150,328 204,328 256,222 256,164" fill="#60a5fa"/>
+        <polygon points="256,164 256,222 308,328 362,328" fill="url(#wfF)"/>
+        <polygon points="308,284 352,132 408,132 362,328 308,328" fill="url(#wfF)"/>
+      </svg>
       <span>WallForge</span>
     </div>
     <div class="tabs">
