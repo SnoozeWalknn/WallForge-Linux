@@ -130,7 +130,7 @@ enum UiIpcCommand {
         start_minimized: bool,
         we_assets_override: String,
         muted: bool,
-        linux: LinuxSettings,
+        linux: Box<LinuxSettings>,
     },
     OpenDevtools,
     ResetAllSettings,
@@ -199,6 +199,8 @@ fn default_page() -> u32 {
     1
 }
 
+type SysProbeResult = (String, String, bool, Vec<(String, String)>);
+
 struct UiWindow {
     window: gtk::Window,
     webview: WebView,
@@ -221,7 +223,7 @@ pub struct UiApp {
     steam_bridge: Option<SteamBridgeClient>,
     auto_apply_downloads: HashSet<(String, Option<String>)>,
     control_rx: Option<std::sync::mpsc::Receiver<String>>,
-    sys_probe_rx: Option<std::sync::mpsc::Receiver<(String, String, bool, Vec<(String, String)>)>>,
+    sys_probe_rx: Option<std::sync::mpsc::Receiver<SysProbeResult>>,
     last_system_poll: Instant,
     was_asleep: bool,
     wake_resume_at: Option<Instant>,
@@ -1108,7 +1110,7 @@ impl UiApp {
                         Some(PathBuf::from(we_assets_override))
                     };
                     let prev_palette_mode = self.settings.linux.kde_accent_color.clone();
-                    self.settings.linux = linux;
+                    self.settings.linux = *linux;
                     if prev_palette_mode == "full_palette"
                         && self.settings.linux.kde_accent_color == "disabled"
                     {

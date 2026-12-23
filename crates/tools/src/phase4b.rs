@@ -572,7 +572,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
     let saved_settings =
         frame_scene::AppSettings::load_or_default(&frame_scene::AppSettings::default_path())
             .unwrap_or_default();
-    let playback_speed = parse_str_flag(args, "--speed")
+    let mut playback_speed = parse_str_flag(args, "--speed")
         .and_then(|s| s.parse::<f32>().ok())
         .unwrap_or_else(|| {
             saved_settings
@@ -739,6 +739,8 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
     };
     #[cfg(target_os = "linux")]
     let hot_swap_rx = start_hot_swap_listener();
+    #[cfg(target_os = "linux")]
+    let mut pending_hot_swap: Option<PathBuf> = None;
     let mut was_all_paused = false;
     let mut static_frame_painted = false;
     let mut priority_lowered = false;
@@ -951,6 +953,16 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
                     audio.set_paused(false);
                 }
             }
+            #[cfg(target_os = "linux")]
+            if let Some(ref rx) = hot_swap_rx {
+                while let Ok(next_scene) = rx.try_recv() {
+                    pending_hot_swap = Some(next_scene);
+                }
+                if pending_hot_swap.is_some() {
+                    break ev;
+                }
+            }
+
             if static_frame_painted
                 && bundle_opt
                     .as_ref()
@@ -983,13 +995,55 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
         };
 
         #[cfg(target_os = "linux")]
-        if let Some(ref rx) = hot_swap_rx
-            && let Ok(next_scene) = rx.try_recv()
+        if let Some(next_scene) = pending_hot_swap.take()
             && let Some(ref mut b) = bundle_opt
         {
             let t_swap = Instant::now();
             match b.swap_scene(&host, &next_scene, we_assets.as_deref(), None) {
                 Ok((assets_us, load_us)) => {
+                    // Tear down old wallpaper's audio/sound/media subsystems and cleanly
+                    // re-initialize them for the newly swapped scene.
+                    if let Some(ref mut mon) = other_audio_mon.take() {
+                        mon.stop();
+                    }
+                    if let Some(ref mut sp) = sound_player.take() {
+                        sp.stop();
+                    }
+                    if let Some(ref mut smtc) = smtc_monitor.take() {
+                        smtc.stop();
+                    }
+                    if let Some(ref mut audio) = audio_capture.take() {
+                        audio.stop();
+                    }
+
+                    audio_capture = b.renderer.uses_audio().then(WasapiLoopbackCapture::start);
+                    smtc_monitor = b.renderer.uses_media().then(SmtcMediaMonitor::start);
+                    media_rev = 0;
+
+                    let new_sound_specs = b.renderer.take_sound_specs();
+                    let want_sound = !synthetic
+                        && !new_sound_specs.is_empty()
+                        && !(no_tray && (muted || volume_pct == 0));
+                    sound_player = want_sound.then(|| {
+                        SceneSoundPlayer::start(
+                            new_sound_specs,
+                            if muted { 0.0 } else { master_vol },
+                            muted,
+                        )
+                    });
+                    other_audio_mon =
+                        (!synthetic && saved_settings.mute_on_other_audio && sound_player.is_some())
+                            .then(crate::start_other_audio_monitor);
+
+                    if let Ok(fresh_cfg) = frame_scene::AppSettings::load_or_default(
+                        &frame_scene::AppSettings::default_path(),
+                    ) {
+                        playback_speed = fresh_cfg
+                            .display_override_for_path(&next_scene)
+                            .playback_speed
+                            .clamp(0.25, 2.0);
+                    }
+
                     let t_first = Instant::now();
                     for win in host.windows() {
                         let dev = &win.monitor().device_name;
@@ -1192,6 +1246,10 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
     }
     if let Some(ref mut audio) = audio_capture {
         audio.stop();
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(sock_path) = std::env::var_os("FRAME_HOT_SWAP_SOCK") {
+        let _ = std::fs::remove_file(sock_path);
     }
     // Explicit teardown ordering: drop tray & wgpu surfaces/renderer/gpu BEFORE DesktopHost HWNDs.
     drop(tray);

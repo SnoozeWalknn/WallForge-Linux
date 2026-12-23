@@ -39,6 +39,7 @@ mod linux_daemon {
     struct WorkerSlot {
         child: Option<Child>,
         path: PathBuf,
+        recent_crashes: Vec<Instant>,
     }
 
     struct DaemonState {
@@ -189,6 +190,7 @@ mod linux_daemon {
         }
         state.stop_all_workers(false);
         let _ = std::fs::remove_file(&sock_path);
+        let _ = std::fs::remove_file(hot_swap_socket_path());
         let _ = std::fs::remove_file(daemon_state_file());
     }
 
@@ -251,6 +253,7 @@ mod linux_daemon {
                         WorkerSlot {
                             child: Some(child),
                             path: path.clone(),
+                            recent_crashes: Vec::new(),
                         },
                     );
                     self.active_path = Some(path);
@@ -272,6 +275,7 @@ mod linux_daemon {
             for w in self.workers.values_mut() {
                 kill_child(w.child.take());
             }
+            let _ = std::fs::remove_file(hot_swap_socket_path());
             if clear_active {
                 self.workers.clear();
                 self.active_path = None;
@@ -510,11 +514,38 @@ mod linux_daemon {
             {
                 self.ui_child = None;
             }
-            for w in self.workers.values_mut() {
-                if let Some(ref mut c) = w.child
-                    && matches!(c.try_wait(), Ok(Some(_)))
-                {
-                    w.child = None;
+            let can_restart = !self.paused
+                && !self.suspended_for_gaming
+                && !self.suspended_for_sleep
+                && self.settings.linux.restart_after_crash;
+            let now = Instant::now();
+            for (slot, w) in &mut self.workers {
+                let crashed = if let Some(ref mut c) = w.child {
+                    match c.try_wait() {
+                        Ok(Some(status)) => {
+                            w.child = None;
+                            !status.success()
+                        }
+                        _ => false,
+                    }
+                } else {
+                    false
+                };
+                if crashed && can_restart {
+                    w.recent_crashes
+                        .retain(|t| now.duration_since(*t) <= Duration::from_secs(15));
+                    w.recent_crashes.push(now);
+                    if self.settings.linux.crash_protection && w.recent_crashes.len() >= 3 {
+                        tracing::warn!(
+                            wallpaper = %w.path.display(),
+                            "crash-loop guard tripped (3 crashes in 15s); halting auto-restart"
+                        );
+                        continue;
+                    }
+                    let mon = (slot != "all").then_some(slot.as_str());
+                    if let Ok(child) = spawn_frame_tools(&w.path, mon, &self.settings) {
+                        w.child = Some(child);
+                    }
                 }
             }
         }

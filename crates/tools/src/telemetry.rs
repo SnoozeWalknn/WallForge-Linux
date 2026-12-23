@@ -28,7 +28,7 @@ pub struct HardwareTelemetrySnapshot {
 impl HardwareTelemetrySnapshot {
     /// Formats a safe read-only JS snippet updating `window.frameTelemetry` for Web wallpapers.
     #[must_use]
-    pub fn to_web_js(&self) -> String {
+    pub fn to_web_js(self) -> String {
         format!(
             "window.frameTelemetry = Object.freeze({{cpuLoad:{:.3},cpuTempC:{:.1},gpuLoad:{:.3},gpuTempC:{:.1},gpuVramRatio:{:.3}}});",
             self.cpu_load, self.cpu_temp_c, self.gpu_load, self.gpu_temp_c, self.gpu_vram_ratio
@@ -145,12 +145,11 @@ fn read_cpu_temp_c() -> Option<f32> {
         let p = entry.path();
         let name = fs::read_to_string(p.join("name")).unwrap_or_default();
         let n = name.trim();
-        if n == "k10temp" || n == "coretemp" || n == "zenpower" {
-            if let Ok(raw) = fs::read_to_string(p.join("temp1_input"))
-                && let Ok(mc) = raw.trim().parse::<f32>()
-            {
-                return Some(mc / 1000.0);
-            }
+        if (n == "k10temp" || n == "coretemp" || n == "zenpower")
+            && let Ok(raw) = fs::read_to_string(p.join("temp1_input"))
+            && let Ok(mc) = raw.trim().parse::<f32>()
+        {
+            return Some(mc / 1000.0);
         }
     }
     None

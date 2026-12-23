@@ -266,9 +266,9 @@ fn run_loopback_worker(
                             continue;
                         }
                         let mut chunk_peak = 0.0f32;
-                        for (dst, chunk) in samples.iter_mut().zip(raw.chunks_exact(4)) {
-                            let s = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
-                                * gain;
+                        let (chunks, _) = raw.as_chunks::<4>();
+                        for (dst, &chunk) in samples.iter_mut().zip(chunks) {
+                            let s = f32::from_le_bytes(chunk) * gain;
                             chunk_peak = chunk_peak.max(s.abs());
                             *dst = s;
                         }

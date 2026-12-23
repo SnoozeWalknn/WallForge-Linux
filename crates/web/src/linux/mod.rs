@@ -472,13 +472,12 @@ fn find_gdk_monitor(connector_name: &str) -> Option<gdk::Monitor> {
     let display = gdk::Display::default()?;
     let n = display.n_monitors();
     for i in 0..n {
-        if let Some(mon) = display.monitor(i) {
-            if mon
+        if let Some(mon) = display.monitor(i)
+            && mon
                 .model()
                 .is_some_and(|m| m.as_str().eq_ignore_ascii_case(connector_name))
-            {
-                return Some(mon);
-            }
+        {
+            return Some(mon);
         }
     }
     // Fallback to primary monitor when GDK3 exposes EDID model instead of connector name.
