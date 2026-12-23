@@ -96,6 +96,8 @@ pub struct GpuContext {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    pipeline_cache: Option<wgpu::PipelineCache>,
+    pipeline_cache_path: Option<std::path::PathBuf>,
     summary: AdapterSummary,
     device_lost: Arc<AtomicBool>,
     pending_upload_bytes: AtomicUsize,
@@ -177,37 +179,44 @@ impl GpuContext {
             GpuPowerProfile::HighPerformance => wgpu::PowerPreference::HighPerformance,
         };
 
-        let adapter_res =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference,
-                compatible_surface,
-                force_fallback_adapter: false,
-                apply_limit_buckets: false,
-            }));
-
-        let adapter = match adapter_res {
-            Ok(a) => a,
-            Err(primary_err) if config.allow_software_fallback => {
-                tracing::warn!(
-                    error = %primary_err,
-                    "primary GPU adapter unavailable; falling back to software rasterizer"
-                );
+        let explicit_adapter = select_explicit_adapter(&instance, compatible_surface);
+        let adapter = if let Some(a) = explicit_adapter {
+            a
+        } else {
+            let adapter_res =
                 pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                     power_preference,
                     compatible_surface,
-                    force_fallback_adapter: true,
+                    force_fallback_adapter: false,
                     apply_limit_buckets: false,
-                }))
-                .map_err(|e| RenderError::AdapterNotFound(e.to_string()))?
+                }));
+
+            match adapter_res {
+                Ok(a) => a,
+                Err(primary_err) if config.allow_software_fallback => {
+                    tracing::warn!(
+                        error = %primary_err,
+                        "primary GPU adapter unavailable; falling back to software rasterizer"
+                    );
+                    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference,
+                        compatible_surface,
+                        force_fallback_adapter: true,
+                        apply_limit_buckets: false,
+                    }))
+                    .map_err(|e| RenderError::AdapterNotFound(e.to_string()))?
+                }
+                Err(err) => return Err(RenderError::AdapterNotFound(err.to_string())),
             }
-            Err(err) => return Err(RenderError::AdapterNotFound(err.to_string())),
         };
 
         let info = adapter.get_info();
+        let vaapi_node = std::env::var("FRAME_VAAPI_DEVICE").ok();
         tracing::info!(
             adapter = %info.name,
             backend = ?info.backend,
             device_type = ?info.device_type,
+            render_node = ?vaapi_node,
             dx12_presentation = ?config.dx12_presentation,
             "initialized wgpu adapter"
         );
@@ -218,6 +227,11 @@ impl GpuContext {
             .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
         {
             required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
+        }
+        let supports_pipeline_cache = adapter.features().contains(wgpu::Features::PIPELINE_CACHE)
+            && !std::env::var("FRAME_DISABLE_SHADER_CACHE").is_ok_and(|v| v == "1");
+        if supports_pipeline_cache {
+            required_features |= wgpu::Features::PIPELINE_CACHE;
         }
 
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -247,11 +261,32 @@ impl GpuContext {
             lost_flag.store(true, Ordering::Release);
         });
 
+        let (pipeline_cache, pipeline_cache_path) = if supports_pipeline_cache {
+            let cache_path = pipeline_cache_file_path(&info);
+            let initial_data = cache_path
+                .as_ref()
+                .and_then(|p| std::fs::read(p).ok());
+            // SAFETY: `wgpu::Features::PIPELINE_CACHE` was requested and enabled on `device`;
+            // `fallback: true` allows the Vulkan driver to discard stale/incompatible cache data safely.
+            let cache = unsafe {
+                device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
+                    label: Some("wallforge-vk-pipeline-cache"),
+                    data: initial_data.as_deref(),
+                    fallback: true,
+                })
+            };
+            (Some(cache), cache_path)
+        } else {
+            (None, None)
+        };
+
         Ok(Self {
             instance,
             adapter,
             device,
             queue,
+            pipeline_cache,
+            pipeline_cache_path,
             summary: AdapterSummary {
                 name: info.name,
                 backend: info.backend,
@@ -262,6 +297,12 @@ impl GpuContext {
             pending_upload_bytes: AtomicUsize::new(0),
             upload_flush_lock: Mutex::new(()),
         })
+    }
+
+    /// Returns the on-disk Vulkan `PipelineCache` if supported by the active adapter.
+    #[must_use]
+    pub fn pipeline_cache(&self) -> Option<&wgpu::PipelineCache> {
+        self.pipeline_cache.as_ref()
     }
 
     /// Returns the underlying `wgpu::Instance`.
@@ -430,5 +471,86 @@ impl GpuContext {
             alpha_mode,
             view_formats: vec![],
         })
+    }
+}
+
+impl Drop for GpuContext {
+    fn drop(&mut self) {
+        if let (Some(cache), Some(path)) = (&self.pipeline_cache, &self.pipeline_cache_path)
+            && let Some(data) = cache.get_data()
+            && !data.is_empty()
+        {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let tmp = path.with_extension("tmp");
+            if std::fs::write(&tmp, &data).is_ok() {
+                let _ = std::fs::rename(&tmp, path);
+            }
+        }
+    }
+}
+
+fn pipeline_cache_file_path(info: &wgpu::AdapterInfo) -> Option<std::path::PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
+        })?;
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in info
+        .name
+        .as_bytes()
+        .iter()
+        .chain(info.driver_info.as_bytes())
+        .chain(&info.vendor.to_le_bytes())
+        .chain(&info.device.to_le_bytes())
+    {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    Some(
+        base.join("frame-rust")
+            .join("pipeline-cache")
+            .join(format!("vk_{h:016x}.bin")),
+    )
+}
+
+/// Explicitly selects a `wgpu::Adapter` via `instance.enumerate_adapters` when `FRAME_GPU_PREF`
+/// requests `"igpu"`, `"dgpu"`, or an adapter name substring. Returns `None` for `"auto"` or if
+/// no matching adapter is available (allowing clean fallback to `request_adapter`).
+fn select_explicit_adapter(
+    instance: &wgpu::Instance,
+    compatible_surface: Option<&wgpu::Surface<'_>>,
+) -> Option<wgpu::Adapter> {
+    let pref = std::env::var("FRAME_GPU_PREF").ok()?;
+    let pref_low = pref.trim().to_ascii_lowercase();
+    if pref_low.is_empty() || pref_low == "auto" {
+        return None;
+    }
+
+    let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
+    let is_compat = |a: &wgpu::Adapter| {
+        compatible_surface.is_none_or(|s| a.is_surface_supported(s))
+    };
+
+    match pref_low.as_str() {
+        "igpu" => adapters
+            .into_iter()
+            .find(|a| a.get_info().device_type == wgpu::DeviceType::IntegratedGpu && is_compat(a)),
+        "dgpu" => adapters
+            .into_iter()
+            .find(|a| a.get_info().device_type == wgpu::DeviceType::DiscreteGpu && is_compat(a)),
+        needle => adapters.into_iter().find(|a| {
+            a.get_info()
+                .name
+                .to_ascii_lowercase()
+                .contains(needle)
+                && is_compat(a)
+        }),
     }
 }

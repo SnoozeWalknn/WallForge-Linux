@@ -57,6 +57,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arc-swap"
+version = "1.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -589,6 +598,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-queue"
+version = "0.3.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03e8bd762f7479489c70ed6c768ddca99d7296857de437a68dcb2a94365b3fae"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -711,7 +729,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -967,17 +985,34 @@ dependencies = [
 
 [[package]]
 name = "frame-audio"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
  "rodio",
  "tracing",
  "windows 0.101.0",
+ "zbus",
+]
+
+[[package]]
+name = "frame-daemon"
+version = "2.6.0"
+dependencies = [
+ "ctrlc",
+ "frame-desktop-host",
+ "frame-scene",
+ "nix",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
 ]
 
 [[package]]
 name = "frame-desktop-host"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
+ "ksni",
  "raw-window-handle",
  "rustix",
  "smithay-client-toolkit",
@@ -991,16 +1026,18 @@ dependencies = [
 
 [[package]]
 name = "frame-pkg"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
  "image",
  "lz4_flex",
+ "memmap2",
 ]
 
 [[package]]
 name = "frame-render"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
+ "bytemuck",
  "fontdue",
  "frame-audio",
  "frame-pkg",
@@ -1021,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "frame-scene"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1030,7 +1067,7 @@ dependencies = [
 
 [[package]]
 name = "frame-script"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
  "frame-audio",
  "rquickjs",
@@ -1040,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "frame-tools"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
  "ctrlc",
  "frame-audio",
@@ -1055,17 +1092,20 @@ dependencies = [
 
 [[package]]
 name = "frame-ui"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
  "frame-desktop-host",
  "frame-scene",
+ "gtk",
  "image",
  "raw-window-handle",
  "serde",
  "serde_json",
  "sevenz-rust2",
+ "steamworks",
  "tracing",
  "tracing-subscriber",
+ "webkit2gtk",
  "windows 0.101.0",
  "winresource",
  "wry",
@@ -1074,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "frame-video"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
  "khronos-egl",
  "libloading 0.9.1",
@@ -1084,12 +1124,15 @@ dependencies = [
 
 [[package]]
 name = "frame-web"
-version = "2.5.3"
+version = "2.6.0"
 dependencies = [
  "frame-scene",
+ "gtk",
+ "libloading 0.9.1",
  "raw-window-handle",
  "serde_json",
  "tracing",
+ "webkit2gtk",
  "windows 0.62.2",
  "wry",
 ]
@@ -1769,6 +1812,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ksni"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a8d7f1e0780c380123b30566c46f273a42612eb54b607724ed99a6f7dedb332"
+dependencies = [
+ "arc-swap",
+ "async-executor",
+ "async-io",
+ "async-lock",
+ "crossbeam-queue",
+ "futures-channel",
+ "futures-lite",
+ "futures-util",
+ "pastey",
+ "serde",
+ "task-local",
+ "zbus",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2394,6 +2457,12 @@ dependencies = [
  "smallvec",
  "windows-link 0.2.1",
 ]
+
+[[package]]
+name = "paste"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pastey"
@@ -3055,6 +3124,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "steamworks"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5ff29921f6a7e8c85b0c971ec3c42002b9f535e3b8f4358cb22911d43709739a"
+dependencies = [
+ "bitflags 2.13.2",
+ "paste",
+ "steamworks-sys",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "steamworks-sys"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae139f051204a4af015d4f0ed3a1f7a51020d03a44c7cf249168c543d88131e9"
+
+[[package]]
 name = "string_cache"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3274,6 +3361,15 @@ name = "target-lexicon"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
+
+[[package]]
+name = "task-local"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2972044a9e5e448a506a7ff6f0d03b566d8ef4cd6918a58fc59835a0f8666626"
+dependencies = [
+ "pin-project-lite",
+]
 
 [[package]]
 name = "tempfile"
@@ -4502,7 +4598,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "2.5.3"
+version = "2.6.0"
 
 [[package]]
 name = "yoke"

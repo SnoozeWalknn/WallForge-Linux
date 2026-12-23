@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use frame_ui::{UiApp, UiAppConfig};
 
-#[cfg(not(debug_assertions))]
+#[cfg(all(windows, not(debug_assertions)))]
 fn attach_parent_console_if_cli(args: &[String]) {
     if args
         .iter()
@@ -67,11 +67,16 @@ fn install_panic_logging() {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    #[cfg(not(debug_assertions))]
+    #[cfg(target_os = "linux")]
+    if args.iter().any(|a| a == "--steam-bridge") {
+        frame_ui::linux::steam_ugc::run_steam_bridge_stdio();
+    }
+    #[cfg(all(windows, not(debug_assertions)))]
     attach_parent_console_if_cli(&args);
 
     init_logging();
     install_panic_logging();
+    #[cfg(windows)]
     if args.iter().any(|a| a == "--probe-workshop") {
         let q = frame_ui::workshop::WorkshopQuery {
             sort: "trend".to_string(),
@@ -102,6 +107,7 @@ fn main() {
         }
         return;
     }
+    #[cfg(windows)]
     if args.iter().any(|a| a == "--probe-sources") {
         let mut failed = false;
         for src in ["wallhaven", "nasa", "wikimedia", "motionbgs", "wallsflow"] {
@@ -200,14 +206,14 @@ fn main() {
         Err(err) => {
             tracing::error!("fatal frame-ui error: {err}");
             eprintln!("frame-ui error: {err}");
-            #[cfg(not(debug_assertions))]
+            #[cfg(all(windows, not(debug_assertions)))]
             show_fatal_error_dialog(&err);
             std::process::exit(1);
         }
     }
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(all(windows, not(debug_assertions)))]
 fn show_fatal_error_dialog(err: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     use windows::core::PCWSTR;

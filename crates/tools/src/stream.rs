@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -21,9 +22,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use frame_audio::OtherAudioMonitor;
+#[cfg(windows)]
+use frame_desktop_host::KillOnCloseJob;
 use frame_desktop_host::{
-    DesktopHost, DesktopHostConfig, FullscreenPauseScope, KillOnCloseJob, PausePolicy,
-    SurfaceCompositionHint, enable_per_monitor_dpi_awareness,
+    DesktopHost, DesktopHostConfig, FullscreenPauseScope, PausePolicy, SurfaceCompositionHint,
+    enable_per_monitor_dpi_awareness,
 };
 use frame_scene::{
     AppSettings, STREAM_MANIFEST_FILE, STREAM_TELEMETRY_PREFIX, StreamManifest, StreamTelemetry,
@@ -37,6 +40,7 @@ use serde_json::Value;
 
 use crate::{build_pause_policy, has_flag, install_ctrlc_flag, parse_opt_u64_flag, parse_str_flag};
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_JSON_BYTES: usize = 8 * 1024 * 1024;
@@ -631,8 +635,9 @@ fn resolve_stream_url(
     let format_sort = format!("res:{},fps", quality.max_height());
 
     let mut cmd = Command::new(ytdlp_path);
-    cmd.creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env_remove("PYTHONPATH")
@@ -667,10 +672,16 @@ fn resolve_stream_url(
         kind: ResolveErrorKind::Terminal,
         message: format!("Failed to start yt-dlp: {e}"),
     })?;
+    #[cfg(windows)]
     let job = KillOnCloseJob::create().ok();
+    #[cfg(windows)]
     if let Some(ref j) = job {
         let _ = j.assign_child(&child);
     }
+    #[cfg(not(windows))]
+    struct NoopJob;
+    #[cfg(not(windows))]
+    let job = NoopJob;
 
     let out_pipe = child.stdout.take();
     let err_pipe = child.stderr.take();

@@ -58,7 +58,22 @@ impl PkgEntry {
     }
 }
 
-/// Parsed Wallpaper Engine `.pkg` archive backed by an owned byte buffer for zero-copy slicing.
+#[derive(Debug)]
+enum PkgStorage {
+    Owned(Vec<u8>),
+    Mmap(memmap2::Mmap),
+}
+
+impl PkgStorage {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Owned(v) => v.as_slice(),
+            Self::Mmap(m) => m.as_ref(),
+        }
+    }
+}
+
+/// Parsed Wallpaper Engine `.pkg` archive backed by a zero-copy `mmap` or owned byte buffer.
 #[derive(Debug)]
 pub struct PkgArchive {
     version: PkgVersion,
@@ -66,23 +81,41 @@ pub struct PkgArchive {
     data_base_offset: usize,
     entries: Vec<PkgEntry>,
     index: HashMap<String, usize>,
-    bytes: Vec<u8>,
+    bytes: PkgStorage,
 }
 
 impl PkgArchive {
-    /// Loads and parses a `.pkg` file from disk.
+    /// Opens and parses a `.pkg` file from disk via zero-copy `mmap` (falling back to `fs::read`).
     pub fn open(path: &Path) -> Result<Self> {
+        let file = fs::File::open(path).map_err(|source| PkgError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        if let Ok(meta) = file.metadata()
+            && meta.len() > 0
+        {
+            // SAFETY: `.pkg` Steam Workshop archives are immutable read-only pack files while open;
+            // we only take immutable slices and fall back to `fs::read` if `mmap` fails.
+            if let Ok(mmap) = unsafe { memmap2::Mmap::map(&file) } {
+                return Self::from_storage(PkgStorage::Mmap(mmap));
+            }
+        }
         let bytes = fs::read(path).map_err(|source| PkgError::Io {
             path: path.to_path_buf(),
             source,
         })?;
-        Self::from_bytes(bytes)
+        Self::from_storage(PkgStorage::Owned(bytes))
     }
 
     /// Parses a `.pkg` archive from an in-memory byte vector.
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
-        let total_len = bytes.len();
-        let mut reader = BinReader::new(&bytes);
+        Self::from_storage(PkgStorage::Owned(bytes))
+    }
+
+    fn from_storage(bytes: PkgStorage) -> Result<Self> {
+        let slice = bytes.as_slice();
+        let total_len = slice.len();
+        let mut reader = BinReader::new(slice);
 
         let magic = reader.read_len_prefixed_string(MAX_MAGIC_LEN, "pkg_magic")?;
         let version = PkgVersion::parse_magic(&magic)
@@ -183,7 +216,7 @@ impl PkgArchive {
     /// Returns the zero-copy byte slice for a given [`PkgEntry`].
     #[must_use]
     pub fn entry_bytes(&self, entry: &PkgEntry) -> &[u8] {
-        &self.bytes[entry.absolute_offset..entry.absolute_offset + entry.length]
+        &self.bytes.as_slice()[entry.absolute_offset..entry.absolute_offset + entry.length]
     }
 
     /// Safely extracts every entry in this archive under `dest_dir`, rejecting any path

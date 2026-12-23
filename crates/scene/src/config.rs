@@ -322,6 +322,232 @@ impl MusicWallpaperConfig {
     }
 }
 
+/// Linux per-application playback rule (glob pattern against `resourceClass` or process name).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinuxAppRule {
+    /// App `resourceClass` or process pattern (supports `*` wildcards, e.g. `steam_app_*`).
+    pub pattern: String,
+    /// Trigger condition: `"running"`, `"focused"`, `"maximized"`, or `"audio"`.
+    pub condition: String,
+    /// Action: `"pause"`, `"mute"`, `"stop"`, or `"keep"`.
+    pub action: String,
+}
+
+/// Configurable global hotkey bindings (exposed via `$XDG_RUNTIME_DIR/frame-rust.sock` + KDE).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LinuxHotkeys {
+    pub pause_resume: String,
+    pub mute_unmute: String,
+    pub next_wallpaper: String,
+    pub toggle_ui: String,
+}
+
+impl Default for LinuxHotkeys {
+    fn default() -> Self {
+        Self {
+            pause_resume: "Ctrl+Alt+P".into(),
+            mute_unmute: "Ctrl+Alt+M".into(),
+            next_wallpaper: "Ctrl+Alt+N".into(),
+            toggle_ui: "Ctrl+Alt+W".into(),
+        }
+    }
+}
+
+/// Full Linux / KDE Plasma 6 settings persisted inside `~/.config/frame-rust/settings.json`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LinuxSettings {
+    // Performance -> Playback
+    pub on_other_focused: String,
+    pub on_other_maximized: String,
+    pub on_other_fullscreen: String,
+    pub on_other_audio: String,
+    pub on_display_asleep: String,
+    pub linux_app_rules: Vec<LinuxAppRule>,
+
+    // Performance -> Quality
+    pub post_processing: String,
+    pub msaa_samples: u32,
+    pub texture_resolution: String,
+    pub soft_shadows_pcss: bool,
+    pub volumetric_lighting: String,
+
+    // General -> Automatic Startup
+    pub high_priority_startup: bool,
+    pub crash_protection: bool,
+    pub safe_start_after_hibernation: bool,
+
+    // General -> Basic Setup
+    pub browser_transition: String,
+    pub hotkeys: LinuxHotkeys,
+
+    // General -> Linux / KDE Plasma
+    pub kde_accent_color: String,
+    pub monitor_identification: String,
+    pub resume_while_switching_windows: bool,
+    pub override_desktop_wallpaper: bool,
+    pub override_lockscreen_image: bool,
+
+    // General -> Media
+    pub media_integration_enabled: bool,
+    pub media_blocklist: Vec<String>,
+
+    // General -> Appearance
+    pub ui_theme: String,
+    pub seasonal_theming: bool,
+    pub ui_hw_accel: bool,
+    pub ui_quality: String,
+
+    // General -> Audio
+    pub recording_device: String,
+    pub recording_volume: u8,
+    pub recording_threshold: u8,
+    pub reload_on_output_change: bool,
+
+    // General -> Video
+    pub video_framework: String,
+    pub video_hw_accel: bool,
+    pub video_loading: String,
+    pub video_loop: String,
+    pub webm_framework: String,
+
+    // General -> Advanced
+    pub process_priority: String,
+    pub graphics_backend: String,
+    pub pause_on_vram_exhausted: bool,
+    pub hide_other_apps_mini: bool,
+    pub high_precision_timers: bool,
+    pub restart_after_crash: bool,
+
+    // General -> Developers
+    pub log_level: String,
+    pub webkit_flags: String,
+
+    // Plugins
+    pub plugin_pipewire_audio: bool,
+    pub plugin_mpris_media: bool,
+    pub plugin_kwin_pause: bool,
+    pub plugin_steam_ugc: bool,
+    pub plugin_openrgb: bool,
+    pub plugin_hardware_telemetry: bool,
+
+    // Preferred GPU ("igpu" | "dgpu" | "auto" | adapter name substring)
+    pub preferred_gpu: String,
+
+    // Milestone 2: Per-virtual-desktop wallpapers (KWin 6)
+    pub per_desktop_enabled: bool,
+    pub per_desktop_wallpapers: BTreeMap<String, String>,
+
+    // Milestone 3: Zero-flicker GPU transitions ("none" | "crossfade" | "zoom_fade")
+    pub transition_mode: String,
+    pub transition_duration_ms: u32,
+
+    // Milestone 4: Adaptive FPS dynamic power scaling
+    pub adaptive_fps_enabled: bool,
+    pub adaptive_idle_fps: u32,
+    pub adaptive_idle_delay_secs: u32,
+
+    // Milestone 6: Full-Kill Gaming Mode
+    pub gaming_mode_enabled: bool,
+    pub gaming_mode_processes: Vec<String>,
+
+    // Milestone 7: Optional Konsole dynamic color scheme sync (default OFF)
+    pub sync_konsole_colors: bool,
+}
+
+impl Default for LinuxSettings {
+    fn default() -> Self {
+        Self {
+            on_other_focused: "keep".into(),
+            on_other_maximized: "pause".into(),
+            on_other_fullscreen: "pause".into(),
+            on_other_audio: "keep".into(),
+            on_display_asleep: "stop".into(),
+            linux_app_rules: Vec::new(),
+
+            post_processing: "enabled".into(),
+            msaa_samples: 1,
+            texture_resolution: "auto".into(),
+            soft_shadows_pcss: false,
+            volumetric_lighting: "medium".into(),
+
+            high_priority_startup: false,
+            crash_protection: true,
+            safe_start_after_hibernation: true,
+
+            browser_transition: "fade".into(),
+            hotkeys: LinuxHotkeys::default(),
+
+            kde_accent_color: "disabled".into(),
+            monitor_identification: "connector".into(),
+            resume_while_switching_windows: true,
+            override_desktop_wallpaper: false,
+            override_lockscreen_image: false,
+
+            media_integration_enabled: true,
+            media_blocklist: Vec::new(),
+
+            ui_theme: "dark_old".into(),
+            seasonal_theming: false,
+            ui_hw_accel: true,
+            ui_quality: "high".into(),
+
+            recording_device: "@DEFAULT_MONITOR@".into(),
+            recording_volume: 100,
+            recording_threshold: 5,
+            reload_on_output_change: true,
+
+            video_framework: "vulkan_egl".into(),
+            video_hw_accel: true,
+            video_loading: "disk".into(),
+            video_loop: "default".into(),
+            webm_framework: "libmpv".into(),
+
+            process_priority: "below_normal".into(),
+            graphics_backend: "vulkan".into(),
+            pause_on_vram_exhausted: true,
+            hide_other_apps_mini: false,
+            high_precision_timers: false,
+            restart_after_crash: true,
+
+            log_level: "info".into(),
+            webkit_flags: String::new(),
+
+            plugin_pipewire_audio: true,
+            plugin_mpris_media: true,
+            plugin_kwin_pause: true,
+            plugin_steam_ugc: true,
+            plugin_openrgb: false,
+            plugin_hardware_telemetry: true,
+
+            preferred_gpu: "igpu".into(),
+
+            per_desktop_enabled: false,
+            per_desktop_wallpapers: BTreeMap::new(),
+
+            transition_mode: "crossfade".into(),
+            transition_duration_ms: 400,
+
+            adaptive_fps_enabled: true,
+            adaptive_idle_fps: 15,
+            adaptive_idle_delay_secs: 10,
+
+            gaming_mode_enabled: true,
+            gaming_mode_processes: vec![
+                "gamescope".into(),
+                "gamemoded".into(),
+                "steam_app_*".into(),
+                "wine64-preloader".into(),
+                "reaper".into(),
+            ],
+
+            sync_konsole_colors: false,
+        }
+    }
+}
+
 /// Top-level persistent `frame-rust` configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -438,6 +664,9 @@ pub struct AppSettings {
     /// Persistent toggles for the built-in Now Playing / Music wallpaper mode.
     #[serde(default)]
     pub music: MusicWallpaperConfig,
+    /// Linux / KDE Plasma 6 platform settings persisted inside `settings.json`.
+    #[serde(default)]
+    pub linux: LinuxSettings,
 }
 
 impl Default for AppSettings {
@@ -488,6 +717,7 @@ impl Default for AppSettings {
             active_playlist_id: None,
             monitor_playlists: BTreeMap::new(),
             music: MusicWallpaperConfig::default(),
+            linux: LinuxSettings::default(),
         }
     }
 }
@@ -1264,5 +1494,29 @@ mod tests {
 
         assert_eq!(cfg.clear_hidden_wallpapers(), 1);
         assert!(!cfg.is_hidden(Path::new(r"C:\Wallpapers\Extra.mp4")));
+    }
+
+    #[test]
+    fn linux_settings_round_trip_in_settings_json() {
+        let mut cfg = AppSettings::default();
+        cfg.linux.on_other_fullscreen = "stop".into();
+        cfg.linux.msaa_samples = 4;
+        cfg.linux.kde_accent_color = "accent".into();
+        cfg.linux.media_blocklist = vec!["firefox".into(), "brave".into()];
+        cfg.linux.linux_app_rules = vec![LinuxAppRule {
+            pattern: "steam_app_*".into(),
+            condition: "running".into(),
+            action: "stop".into(),
+        }];
+        cfg.linux.pause_on_vram_exhausted = true;
+
+        let json = cfg.to_pretty_json().unwrap();
+        let back: AppSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.linux.on_other_fullscreen, "stop");
+        assert_eq!(back.linux.msaa_samples, 4);
+        assert_eq!(back.linux.kde_accent_color, "accent");
+        assert_eq!(back.linux.media_blocklist, vec!["firefox", "brave"]);
+        assert_eq!(back.linux.linux_app_rules.len(), 1);
+        assert_eq!(back.linux.linux_app_rules[0].pattern, "steam_app_*");
     }
 }

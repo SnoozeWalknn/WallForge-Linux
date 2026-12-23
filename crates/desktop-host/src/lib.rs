@@ -68,11 +68,12 @@ pub use window::{Synthetic24h2Host, WallpaperWindow};
 #[cfg(target_os = "linux")]
 pub use linux::{
     DesktopEmbedTarget, DesktopHierarchySnapshot, DesktopHost, EmbeddingMode, NativeWindowHandle,
-    Synthetic24h2Host, SystemTrayIcon, WallpaperWindow, enable_per_monitor_dpi_awareness,
-    enumerate_monitors, inspect_desktop_hierarchy, list_top_level_shell_windows,
-    lower_process_priority_below_normal, lower_process_tree_priority_below_normal,
-    poll_left_mouse_button, probe_and_prepare_desktop, refresh_desktop_surface, signal_named_event,
-    trim_process_tree_working_sets, trim_process_working_set,
+    Synthetic24h2Host, SystemTrayIcon, TrayLabels, WallpaperWindow,
+    enable_per_monitor_dpi_awareness, enumerate_monitors, inspect_desktop_hierarchy,
+    list_top_level_shell_windows, lower_process_priority_below_normal,
+    lower_process_tree_priority_below_normal, poll_left_mouse_button, probe_and_prepare_desktop,
+    refresh_desktop_surface, signal_named_event, trim_process_tree_working_sets,
+    trim_process_working_set,
 };
 
 #[cfg(any(windows, target_os = "linux"))]

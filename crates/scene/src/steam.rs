@@ -15,6 +15,8 @@ pub struct WallpaperEnginePaths {
     pub install_dir: PathBuf,
     /// `<library>/steamapps/common/wallpaper_engine/assets`
     pub assets_dir: PathBuf,
+    /// `<library>/steamapps/common/wallpaper_engine/projects/defaultprojects`
+    pub default_projects_dir: PathBuf,
     /// `<library>/steamapps/workshop/content/431960`
     pub workshop_dir: PathBuf,
 }
@@ -26,6 +28,7 @@ impl WallpaperEnginePaths {
         let steamapps = library_root.join("steamapps");
         let install_dir = steamapps.join("common").join("wallpaper_engine");
         let assets_dir = install_dir.join("assets");
+        let default_projects_dir = install_dir.join("projects").join("defaultprojects");
         let workshop_dir = steamapps
             .join("workshop")
             .join("content")
@@ -34,6 +37,7 @@ impl WallpaperEnginePaths {
             library_root: library_root.to_path_buf(),
             install_dir,
             assets_dir,
+            default_projects_dir,
             workshop_dir,
         }
     }
@@ -312,7 +316,18 @@ pub(crate) fn library_scan_paths(
     if let Some(paths) = auto_detect_wallpaper_engine_paths() {
         (Some(paths.workshop_dir), Some(paths.install_dir))
     } else {
-        (None, None)
+        // Fallback when `assets/` is absent: still discover Workshop (431960) and defaultprojects.
+        let libs = discover_library_roots(candidate_steam_roots());
+        let workshop = libs
+            .iter()
+            .map(|lib| WallpaperEnginePaths::from_library_root(lib).workshop_dir)
+            .find(|p| p.is_dir());
+        let install = libs
+            .iter()
+            .map(|lib| WallpaperEnginePaths::from_library_root(lib))
+            .find(|p| p.default_projects_dir.is_dir() || p.install_dir.is_dir())
+            .map(|p| p.install_dir);
+        (workshop, install)
     }
 }
 

@@ -1,197 +1,84 @@
 <p align="center">
-  <img src="crates/ui/assets/logo.png" alt="frame-rust logo" width="96" />
+  <img src="assets/wallforge.svg" alt="WallForge logo" width="104" />
 </p>
 
-<h1 align="center">frame-rust</h1>
+<h1 align="center">WallForge</h1>
 
 <p align="center">
-  Lightweight, open-source live wallpaper engine for Windows 10 &amp; 11 in Rust — Wallpaper Engine scenes, Live2D, video, web, and apps.
+  <strong>Ultra-lightweight, native Rust live wallpaper engine for Linux (KDE Plasma 6 Wayland) &amp; Windows</strong><br/>
+  Wallpaper Engine scenes (<code>.pkg</code>), hardware-decoded video (<code>libmpv</code> VA-API), Web (<code>WebKit2GTK</code>), Live2D, and Shadertoy (<code>.glsl</code>) — with ~5.8 MB idle daemon RAM and iGPU offloading.
 </p>
 
 <p align="center">
-  <a href="https://github.com/aliumutidiz/frame-rust/releases/latest"><img src="https://img.shields.io/github/v/release/aliumutidiz/frame-rust?color=2ea043&label=release" alt="Latest Release" /></a>
+  <a href="https://github.com/SnoozeWalknn/frame-rust/releases/latest"><img src="https://img.shields.io/github/v/release/SnoozeWalknn/frame-rust?color=2b5c8f&label=release" alt="Latest Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue.svg" alt="License: GPL-3.0-only" /></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(incl.%2024H2)-0078D4.svg" alt="Platform: Windows 10/11" />
+  <img src="https://img.shields.io/badge/platform-Linux%20(KDE%20Plasma%206%20Wayland)%20%7C%20Windows-1b2633.svg" alt="Platform: Linux Wayland & Windows" />
   <img src="https://img.shields.io/badge/rust-edition%202024-orange.svg" alt="Rust Edition 2024" />
 </p>
 
-<p align="center">
-  <img src="docs/assets/screenshot-ui.png" alt="frame-rust desktop wallpaper manager on Windows 11" width="900" />
-</p>
-
-- Plays **Wallpaper Engine scenes**, **videos**, **web pages**, **Live2D models**, and **Windows apps** behind your desktop icons (including Windows 11 24H2).
-- Uses a fraction of the RAM and prefers your integrated GPU so games stay unaffected.
-- Automatically pauses when a fullscreen/maximized app is active, on battery, or when the screen is locked.
-- Free, open-source, and self-contained — no extra runtimes or manual DLL setup required.
+> Forked from [`aliumutidiz/frame-rust`](https://github.com/aliumutidiz/frame-rust) and engineered into **WallForge** with full native Linux Wayland & KDE Plasma 6 parity while preserving existing Windows support.
 
 ---
 
-## Download & Requirements
+## Highlights (Linux / KDE Plasma 6 Wayland)
 
-1. Download **`frame-rust-*-win64-setup.msi`** (installer) or **`frame-rust-*-win64-portable.zip`** from **[GitHub Releases](https://github.com/aliumutidiz/frame-rust/releases/latest)**.
-2. Run **`frame-rust.exe`** — hardware-accelerated video (`libmpv-2.dll`, LGPL-2.1) is bundled.
-
-| Content Type | Wallpaper Engine / Steam Required? |
-| --- | --- |
-| **Video, Image, GIF, Web, Live2D (`.model3.json` / `.zip` / `.7z`), App (`.exe`), Free Sources** (Wallhaven, NASA, Wikimedia, MotionBGs, Wallsflow) | **No** — works standalone out of the box |
-| **YouTube URL Import & Stream** | **Optional external `yt-dlp`** — not bundled; install separately (e.g. `winget install yt-dlp.yt-dlp`) or set `FRAME_YTDLP_PATH`. Supports zero-disk direct streaming (long videos & livestreams, via `libmpv-2.dll`) and local download & save (optional `ffmpeg` for HD/4K audio merging) |
-| **Wallpaper Engine Scene (`.pkg` / `scene.json`) & Steam Workshop** | **Yes** — requires Wallpaper Engine installed on Steam (stock shaders and subscribed items are loaded from your local Steam install at runtime) |
+- **Native Plasma 6 Wallpaper Integration:** Composites live GPU DMA-BUF textures directly behind your desktop icons via `io.github.wallforge.wallpaper` (`PipeWireSourceItem`) — desktop clicks, icons, widgets, and right-click menus always work natively.
+- **~5.8 MB Split Daemon (`frame-daemon`):** Pure-Rust background service with **zero GTK3/GLib/WebKit dependencies**. Owns the KDE `ksni` tray icon, playlist timer, Unix IPC socket (`$XDG_RUNTIME_DIR/frame-rust.sock`), KWin 6 virtual desktop watcher, and Gaming Mode. Opens the GUI on demand and exits it back to 0 MB when closed.
+- **Dual-GPU iGPU Offloading (`--gpu igpu`):** Explicitly selects your integrated GPU (`/dev/dri/renderD*`, `DRI_PRIME`, `MESA_VK_DEVICE_SELECT`, `LIBVA_DRIVER_NAME=radeonsi`, `FRAME_VAAPI_DEVICE`) across Scene, Live2D, Video (`libmpv` VA-API), Embedded MP4 (`ffmpeg`), and WebKit2GTK WebGL — keeping your discrete GPU 100% free for gaming.
+- **Full Steam Workshop Browser (`ISteamUGC`):** Auto-discovers local Steam Workshop (`431960`), `defaultprojects`, and `myprojects`, plus live **Discover** carousels, **Workshop** search/filters/pagination, and 1-click **Subscribe** with real-time download progress via a short-lived `--steam-bridge` subprocess (never leaves Steam stuck on "Playing Wallpaper Engine").
+- **Zero-Respawn Hot-Swap & Caching:** Reuses the live Wayland `wlr-layer-shell` surface + Vulkan `VkDevice` + swapchain on Scene → Scene switches (`FRAME_HOT_SWAP_SOCK`), backed by zero-copy `mmap` `.pkg` archives (`~0.08 ms` open), on-disk WGSL cache, Vulkan `VkPipelineCache`, and pre-decoded raw RGBA8 texture cache.
+- **Adaptive FPS & Full-Kill Gaming Mode:** Drops render rate to Idle FPS when inactive (0 FPS when paused/covered/asleep), and completely stops `frame-tools` during active games (`gamescope`, `steam_app_*`, `wine64-preloader`, Feral GameMode `ClientCount > 0`) — automatically resuming 2s after exit.
+- **Extra Power Features:** Per-virtual-desktop wallpapers (KWin 6 D-Bus), PipeWire audio reactivity + event-driven `pactl subscribe` auto-mute, MPRIS2 media integration, Shadertoy `.glsl` compilation via `naga`, `yt-dlp` stream URLs, 1 Hz CPU/GPU sysfs hardware telemetry (`uTelemetry` / `window.frameTelemetry`), and dynamic KDE Plasma / opt-in Konsole palette sync.
 
 ---
 
-## Benchmarks
+## Linux Benchmarks
 
-Measured on **Windows 11 Pro Build 26200** (`AMD Ryzen 9 8945H`, `AMD Radeon 780M` iGPU, `RTX 4070` dGPU idle at `0%`), **1920x1080 @ 30 FPS**, release build.
+Measured on **CachyOS (Arch Linux, KDE Plasma 6 Wayland)** — `AMD Ryzen 7 9700X` iGPU (`/dev/dri/renderD129`, `RADV RAPHAEL_MENDOCINO`), discrete `RX 9060 XT` completely idle (`0%`), release build (`lto = "fat"`, `-C target-cpu=native`), median of 3 runs:
 
-<p align="center">
-  <img src="docs/assets/benchmark-memory.svg" alt="frame-rust vs Wallpaper Engine Memory Footprint" width="860" />
-</p>
+| Wallpaper (Steam Workshop) | Type | Hot-Swap Load | Per-Frame CPU (p50 / mean) | Rendered FPS |
+| :--- | :--- | ---: | ---: | ---: |
+| **Dark Souls Bonfire** (`2325500626`) | Scene | **20.4 ms** (`42 ms` total) | **104 µs** / 135 µs | 30.0 FPS |
+| **Acrimony** (`3725071796`) | Scene | **64.8 ms** (`67 ms` total) | **368 µs** / 453 µs | 30.0 FPS |
+| **Cozy, LoFi Shop** (`3174556087`) | Audio Scene | **195.8 ms** (`202 ms` total) | **649 µs** / 751 µs | 29.8 FPS |
+| **Adventure Time 4K** (`3360328570`, 55 layers / 155 shaders) | 4K Multi-Pass | **416.5 ms** (`429 ms` total) | **1.20 ms** / 1.42 ms | 29.7 FPS |
+| **Burnout** (`3859055179`, 2560×3200) | Video (`vaapi`) | 321 ms cold init | — | 60.0 FPS (`0` drops) |
+| **Highway In The Clouds** (`2798072874`, 4K) | Video (`vaapi`) | 347 ms cold init | — | 24.0 FPS (`0` drops) |
+| **`frame-daemon` idle in KDE tray** | Pure Rust daemon | — | — | **5.79 MB RSS** (`0` WebKit procs) |
 
-<p align="center">
-  <img src="docs/assets/benchmark-gpu.svg" alt="frame-rust GPU Engine Load and Cold Scene Load Latency" width="860" />
-</p>
+---
 
-### Scene Memory & Load Time
+## Install on Arch / CachyOS (KDE Plasma 6 Wayland)
 
-| Scene (Steam Workshop) | Working Set RAM | Private Commit | Cold Load (`1080p`) |
-| --- | ---: | ---: | ---: |
-| **In The Early Morning Forest** (`1959836574`, 11 particle systems) | **18.3 MB** | 145.2 MB | 261 ms |
-| **Cat with Headphones on Roof** (`3477054430`, 4× 3D `.mdl`) | **31.4 MB** | 169.8 MB | 314 ms |
-| **LoFi/Chill — Cozy Dreams** (`2447397404`, 27 effects, clock, MP3) | **36.7 MB** | 242.0 MB | 353 ms |
-| **Stray Feline** (`3085606089`, 9 effects, 21-bone puppet, audio FFT, SMTC) | **44.9 MB** | 226.0 MB | 527 ms |
-| *Baseline: Wallpaper Engine `wallpaper64.exe` (same machine, Stray Feline)* | *202.3 MB* | *308.6 MB* | — |
+### Option 1: Prebuilt Release Archive
+Download **`wallforge-v2.6.0-linux-x86_64.tar.gz`** from **[GitHub Releases](https://github.com/SnoozeWalknn/frame-rust/releases/latest)**, extract, and run `./install.sh`.
 
-### System Overhead
+### Option 2: Build from Source
+```bash
+# Arch / CachyOS runtime & build dependencies
+sudo pacman -S --needed rust gtk3 gtk-layer-shell webkit2gtk-4.1 mpv ffmpeg libpulse pipewire-pulse
 
-| Condition | Measured Value | Notes |
-| --- | ---: | --- |
-| Closed to system tray | **10.7 MB** WS / **2.0 MB** Private | UI destroys WebView2 on close (`0 MB` browser RAM); worker keeps running |
-| Fullscreen or maximized app active | **0% GPU** | Automatic per-monitor pause |
-| Discrete GPU on hybrid laptops | **0% dGPU** | Prefers iGPU (`LowPower`) by default; high-perf mode optional |
-| Stock WE GLSL → WGSL compilation | **488 / 488** | Compiles to valid WGSL with disk caching; visual quirks can still occur (see below) |
-| Web wallpaper GPU overhead (`30 FPS`) | **-70% WebView2 / -77% DWM** | Timer-paced `rAF` cap + frozen frame while paused |
-
-<details>
-<summary>How the low footprint works &amp; how to reproduce</summary>
-
-- **Direct GPU block-compressed textures**: `BC1`/`BC2`/`BC3` `.tex` files upload directly to VRAM without expanding 4–8× into `RGBA8`.
-- **Pooled render targets & dirty-skip uniforms**: Effect buffers are reused across passes and uniform uploads are skipped when unchanged.
-- **Persistent shader cache & parallel texture decoding**: Translated WGSL is cached under `%LOCALAPPDATA%\frame-rust\shader-cache\`.
-- **On-demand UI**: Closing the manager window frees WebView2 completely while the isolated wallpaper worker stays active.
-
-```powershell
-cargo build --release -p frame-ui -p frame-tools
-.\target\release\frame-tools.exe render-scene "<workshop-dir>\3085606089" --out tests\output\bench.png --size 1920x1080 --time 1.0
-.\target\release\frame-tools.exe run-wallpaper 3085606089 --fps 30 --no-pause --no-tray --seconds 10
-.\target\release\frame-ui.exe --minimized --no-restore
+git clone https://github.com/SnoozeWalknn/frame-rust.git
+cd frame-rust
+RUSTFLAGS="-C target-cpu=native" cargo build --release -p frame-daemon -p frame-ui -p frame-tools
+chmod +x linux/install.sh && ./linux/install.sh
 ```
 
-</details>
+### Quick Usage
+```bash
+# Start the ~5.8 MB background daemon (autostarts on login if enabled)
+~/.local/bin/frame-daemon &
 
----
+# Open the WallForge UI on demand (or click the KDE system tray icon)
+~/.local/bin/wallforge
 
-## Supported Formats & Features
-
-| Format | Support |
-| --- | --- |
-| **Scene (2D & 3D)** | `.pkg`, `.tex`, `.mdl` assets; multi-pass effects, particles, skeletal puppet warp, 3D models, `rquickjs` SceneScript, WASAPI stereo audio reactivity, Windows media info (SMTC), and Workshop presets. |
-| **Video & Image** | Hardware-decoded `MP4`, `MKV`, `WebM`, `MOV`, `AVI`, `GIF`, `PNG`, `JPG`, `WebP` via bundled `libmpv-2.dll`, with alignment modes and `0.25×–2.0×` playback speed. |
-| **Web (HTML/JS)** | Sandboxed WebView2 host with Wallpaper Engine JS API compatibility (properties, audio spectrum, media metadata) and FPS capping. |
-| **Live2D** | Native Rust Cubism 3/4/5 (`.model3.json`, or drag-and-drop `.zip`/`.7z`) with clipping masks, physics, breathing, eye blink, idle animations, cursor tracking, and click hit-areas. |
-| **Application (`.exe`)** | Embeds Windows apps behind desktop icons and terminates them cleanly on exit via a Win32 Job Object. |
-| **YouTube (external `yt-dlp`)** | Zero-disk **Direct Stream** (long videos & livestreams via `libmpv-2.dll`, auto-refresh & retry backoff) or local **Download & Save** (`720p`–`4K`, silent by default or optional audio). `yt-dlp` is not bundled. |
-
-**Desktop App Highlights:**
-- Native Windows 11 look (Mica titlebar, system accent color, mixed-DPI support, dark tray menu).
-- **Per-Monitor**, **Clone**, and **Span** layouts, custom playlists, and global hotkeys (`Ctrl+Alt+P` Pause, `Ctrl+Alt+M` Mute, `Ctrl+Alt+N` Next).
-- **Quality presets** (`Low / Medium / High / Ultra`), **per-app rules** (`Pause / KeepRunning / Mute`), and built-in auto-updates.
-
----
-
-## Known Limitations
-
-- **Complex Scene shaders & effects:** Compiling all 488 stock shaders to WGSL does not guarantee identical visuals on every Workshop item. Some multi-pass effects, custom GLSL shaders, or blending/lighting edge cases may look different from Wallpaper Engine.
-- **3D lighting, shadows & SSAO:** Real-time shadows and SSAO are simplified compared to native Wallpaper Engine and can be toggled off in Quality settings if a 3D scene renders artifacts.
-- **Live2D & Web boundaries:** Only Cubism 3/4/5 (`.model3.json` / `.moc3`) models are supported (legacy Cubism 2 `.moc` is not). Web wallpapers rely on documented WE Web APIs inside WebView2.
-- **Reporting broken wallpapers:** If a wallpaper renders incorrectly or fails to load, please open an [issue](https://github.com/aliumutidiz/frame-rust/issues) with the Workshop ID (or file format) and a screenshot.
-
----
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=aliumutidiz%2Fframe-rust&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=aliumutidiz/frame-rust&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=aliumutidiz/frame-rust&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=aliumutidiz/frame-rust&type=date&legend=top-left" />
- </picture>
-</a>
-
----
-
-
-## Building from Source & CLI
-
-Requires Windows 10/11, the **Rust** stable toolchain (Edition 2024), and MSVC Build Tools:
-
-```powershell
-# Builds the desktop app (target\release\frame-ui.exe, packaged as frame-rust.exe in releases)
-# and the wallpaper worker/CLI (target\release\frame-tools.exe)
-cargo build --release -p frame-ui -p frame-tools
-
-# Launch the desktop app
-.\target\release\frame-ui.exe
+# Run a specific Workshop wallpaper directly from CLI on your iGPU
+~/.local/bin/frame-tools run-wallpaper <workshop-id-or-path> --gpu igpu --fps 30
 ```
 
-<details>
-<summary>CLI commands (<code>frame-tools</code>) &amp; Workspace Layout</summary>
-
-```powershell
-# List discovered Steam Workshop and local wallpapers
-.\target\release\frame-tools.exe list-library
-
-# Run a Scene, Video, Web, Live2D, or Application wallpaper directly
-.\target\release\frame-tools.exe run-wallpaper 3085606089 --fps 30 --save
-.\target\release\frame-tools.exe run-live2d path\to\Model.model3.json --fps 30
-
-# Render a frame off-screen and diff against a reference PNG
-.\target\release\frame-tools.exe render-scene <scene-dir> --out tests\output\cand.png --size 1920x1080
-.\target\release\frame-tools.exe render-live2d <model3-or-dir> --out tests\output\live2d.png
-.\target\release\frame-tools.exe compare reference.png tests\output\cand.png --diff-out tests\output\diff.png
-
-# Inspect .pkg / .tex files or audit WE shader compilation
-.\target\release\frame-tools.exe pkg-extract scene.pkg out_dir
-.\target\release\frame-tools.exe tex-to-png material.tex out_dir
-.\target\release\frame-tools.exe shader-audit
-
-# Run workspace CI checks (fmt, clippy -D warnings, tests)
-cargo xtask ci
-```
-
-```text
-frame-rust/
-├── crates/
-│   ├── desktop-host/  Win32 Progman/WorkerW embedding (Win 10 & 11 24H2), DPI, pause policy, tray
-│   ├── pkg/           Clean-room .pkg, .tex (LZ4/BC1-3/TEXS), and .mdl parsers
-│   ├── scene/         project.json / scene.json models, Steam library scanner, settings persistence
-│   ├── render/        wgpu DX12 renderer, GLSL->naga->WGSL translator, particles, puppet warp, 3D, Live2D
-│   ├── script/        rquickjs SceneScript sandbox
-│   ├── audio/         WASAPI stereo FFT, WinRT SMTC media monitor, scene audio playback
-│   ├── video/         Dynamic libmpv-2.dll wrapper (D3D11VA)
-│   ├── web/           WebView2 host + WE Web API compatibility shim
-│   ├── ui/            Desktop app (Win32 + on-demand WebView2), Discover/Workshop client, updater
-│   └── tools/         Isolated wallpaper worker & diagnostic CLI
-├── installer/         WiX v5 Windows Installer (.msi)
-├── xtask/             Workspace CI runner
-└── docs/              Format notes (docs/formats/), research, and manual test checklists
-```
-
-</details>
-
 ---
 
-## License & Disclaimer
+## License & Credits
 
-- **Licensed under [GNU General Public License v3.0 (`GPL-3.0-only`)](LICENSE).** (Releases up through `v2.5.0` were dual-licensed under `MIT OR Apache-2.0`; prior attribution notices are preserved in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).)
-- **Clean-room & no proprietary assets:** All file parsers and shader translation rules are written from scratch in Rust from independent format notes ([`docs/formats/`](docs/formats/)). No Wallpaper Engine assets/shaders or Live2D Cubism SDK binaries are bundled or redistributed.
-- **Trademark notice:** `frame-rust` is an independent open-source project and is **not affiliated with, endorsed by, or associated with** Wallpaper Engine, Steam, Valve Corporation, or Live2D Inc.
+- Licensed under **[GPL-3.0-only](LICENSE)**.
+- Built on top of [`aliumutidiz/frame-rust`](https://github.com/aliumutidiz/frame-rust) — full credit to upstream for the clean-room Wallpaper Engine `.pkg`/`.tex`/`.mdl`/GLSL-to-WGSL engine and Windows implementation.

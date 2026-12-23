@@ -3740,7 +3740,7 @@ impl SceneRenderer {
                                 |_| None,
                             )
                             && let Ok(cap_pass) = build_compiled_pass(
-                                gpu.device(),
+                                gpu,
                                 &format!("compose-cap-{}", obj.name),
                                 vs_meta,
                                 fs_meta,
@@ -9127,7 +9127,7 @@ fn build_layer_effect_passes(
                 None
             };
             let compiled = match build_compiled_pass(
-                gpu.device(),
+                gpu,
                 &format!("eff-{layer_name}-{shader_name}"),
                 vs_meta,
                 fs_meta,
@@ -9213,7 +9213,7 @@ fn build_layer_effect_passes(
                 None
             };
             if let Ok(passthrough) = build_compiled_pass(
-                gpu.device(),
+                gpu,
                 &format!("eff-final-{layer_name}"),
                 vs_meta,
                 fs_meta,
@@ -9499,7 +9499,7 @@ fn compile_model3d_submesh_pass(
     };
 
     build_compiled_pass(
-        gpu.device(),
+        gpu,
         label,
         vs_meta,
         fs_meta,
@@ -9574,7 +9574,7 @@ fn compile_material_pass(
     };
 
     build_compiled_pass(
-        gpu.device(),
+        gpu,
         label,
         vs_meta,
         fs_meta,
@@ -9613,7 +9613,7 @@ fn apply_user_shader_values(
 
 #[allow(clippy::too_many_arguments)]
 fn build_compiled_pass(
-    device: &wgpu::Device,
+    gpu: &GpuContext,
     label: &str,
     vs_meta: TranslatedShader,
     fs_meta: TranslatedShader,
@@ -9632,6 +9632,7 @@ fn build_compiled_pass(
     pre_copies: Vec<(Arc<GpuTexture>, Arc<GpuTexture>)>,
     fallback_white: &Arc<GpuTexture>,
 ) -> Result<CompiledPass> {
+    let device = gpu.device();
     let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let (vs_layout, vs_ubo, vs_bind_group) = create_stage_bindings(
         device,
@@ -9724,7 +9725,7 @@ fn build_compiled_pass(
         depth_stencil,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-        cache: None,
+        cache: gpu.pipeline_cache(),
     });
 
     if let Some(err) = pollster::block_on(error_scope.pop()) {

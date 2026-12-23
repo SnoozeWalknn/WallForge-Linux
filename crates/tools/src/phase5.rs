@@ -7,16 +7,16 @@
 //!   the native Windows system tray menu.
 
 use std::collections::HashMap;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use std::path::Path;
 use std::path::PathBuf;
 
 use frame_scene::{AppSettings, scan_wallpaper_library};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use frame_scene::{WallpaperProject, WallpaperType};
 
 use crate::parse_str_flag;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use crate::{cmd_run_video, has_flag, live2d, parse_opt_u64_flag, phase3, phase4b};
 
 /// `frame-tools list-library [--extra-dir <path>] [--type scene|video|web|application]`
@@ -107,7 +107,7 @@ pub(crate) fn cmd_show_config(args: &[String]) -> Result<(), String> {
 }
 
 /// `frame-tools run-wallpaper [id-or-title-or-path] [--fps N] [--volume 0..100] [--mute] [--save] [--no-tray] [--seconds N]`
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn cmd_run_wallpaper(args: &[String]) -> Result<(), String> {
     let config_path = parse_str_flag(args, "--config")
         .map(PathBuf::from)
@@ -120,6 +120,14 @@ pub(crate) fn cmd_run_wallpaper(args: &[String]) -> Result<(), String> {
     let default_mon = settings.resolved_default_monitor().to_string();
     let explicit_mon = parse_str_flag(flag_args, "--monitor").map(str::to_string);
     let effective_mon = explicit_mon.clone().unwrap_or_else(|| default_mon.clone());
+
+    #[cfg(target_os = "linux")]
+    {
+        let gpu_pref = parse_str_flag(flag_args, "--gpu")
+            .map(str::to_string)
+            .unwrap_or_else(|| settings.linux.preferred_gpu.clone());
+        apply_linux_gpu_selection(&gpu_pref);
+    }
 
     let resolved_path = match query {
         Some(q) => resolve_wallpaper_query(&q, &settings)?,
@@ -271,110 +279,118 @@ pub(crate) fn cmd_run_wallpaper(args: &[String]) -> Result<(), String> {
             live2d::cmd_run_live2d(&fwd)
         }
         WallpaperType::Music => {
-            let mut music_args = Vec::new();
-            music_args.push("--fps".into());
-            music_args.push(fps.to_string());
-            if explicit_mon.is_none()
-                && !has_flag(flag_args, "--span")
-                && settings.display_mode != "span"
-                && default_mon != "default"
+            #[cfg(windows)]
             {
-                music_args.push("--monitor".into());
-                music_args.push(default_mon);
+                let mut music_args = Vec::new();
+                music_args.push("--fps".into());
+                music_args.push(fps.to_string());
+                if explicit_mon.is_none()
+                    && !has_flag(flag_args, "--span")
+                    && settings.display_mode != "span"
+                    && default_mon != "default"
+                {
+                    music_args.push("--monitor".into());
+                    music_args.push(default_mon);
+                }
+                if high_perf {
+                    music_args.push("--high-perf".into());
+                }
+                music_args.push("--source".into());
+                music_args.push(
+                    parse_str_flag(flag_args, "--source")
+                        .unwrap_or(&settings.music.source_filter)
+                        .to_string(),
+                );
+                let viz_on = if has_flag(flag_args, "--no-visualizer") {
+                    false
+                } else if has_flag(flag_args, "--visualizer") {
+                    true
+                } else {
+                    settings.music.visualizer_enabled
+                };
+                music_args.push(if viz_on {
+                    "--visualizer".into()
+                } else {
+                    "--no-visualizer".into()
+                });
+                music_args.push("--viz-style".into());
+                music_args.push(
+                    parse_str_flag(flag_args, "--viz-style")
+                        .unwrap_or(&settings.music.visualizer_style)
+                        .to_string(),
+                );
+                music_args.push("--backdrop".into());
+                music_args.push(
+                    parse_str_flag(flag_args, "--backdrop")
+                        .unwrap_or(&settings.music.backdrop_style)
+                        .to_string(),
+                );
+                let art_on = if has_flag(flag_args, "--no-art") {
+                    false
+                } else if has_flag(flag_args, "--art") {
+                    true
+                } else {
+                    settings.music.show_album_art
+                };
+                if !art_on {
+                    music_args.push("--no-art".into());
+                }
+                let info_on = if has_flag(flag_args, "--no-info") {
+                    false
+                } else if has_flag(flag_args, "--info") {
+                    true
+                } else {
+                    settings.music.show_track_info
+                };
+                if !info_on {
+                    music_args.push("--no-info".into());
+                }
+                let prog_on = if has_flag(flag_args, "--no-progress") {
+                    false
+                } else if has_flag(flag_args, "--progress") {
+                    true
+                } else {
+                    settings.music.show_progress
+                };
+                if !prog_on {
+                    music_args.push("--no-progress".into());
+                }
+                let excl_browsers = if has_flag(flag_args, "--exclude-browsers") {
+                    true
+                } else if has_flag(flag_args, "--include-browsers") {
+                    false
+                } else {
+                    settings.music.exclude_browsers
+                };
+                if excl_browsers {
+                    music_args.push("--exclude-browsers".into());
+                }
+                let ctrl_on = if has_flag(flag_args, "--no-controls") {
+                    false
+                } else if has_flag(flag_args, "--controls") {
+                    true
+                } else {
+                    settings.music.show_controls
+                };
+                if !ctrl_on {
+                    music_args.push("--no-controls".into());
+                }
+                if let Some(pres) = parse_str_flag(flag_args, "--presentation") {
+                    music_args.push("--presentation".into());
+                    music_args.push(pres.to_string());
+                }
+                if let Some(be) = parse_str_flag(flag_args, "--backend") {
+                    music_args.push("--backend".into());
+                    music_args.push(be.to_string());
+                }
+                forward_common_flags(flag_args, &mut music_args);
+                crate::music::cmd_run_music(&music_args)
             }
-            if high_perf {
-                music_args.push("--high-perf".into());
+            #[cfg(not(windows))]
+            {
+                let _ = (default_mon, explicit_mon, high_perf, fps);
+                Err("music wallpapers are not yet implemented on Linux".into())
             }
-            music_args.push("--source".into());
-            music_args.push(
-                parse_str_flag(flag_args, "--source")
-                    .unwrap_or(&settings.music.source_filter)
-                    .to_string(),
-            );
-            let viz_on = if has_flag(flag_args, "--no-visualizer") {
-                false
-            } else if has_flag(flag_args, "--visualizer") {
-                true
-            } else {
-                settings.music.visualizer_enabled
-            };
-            music_args.push(if viz_on {
-                "--visualizer".into()
-            } else {
-                "--no-visualizer".into()
-            });
-            music_args.push("--viz-style".into());
-            music_args.push(
-                parse_str_flag(flag_args, "--viz-style")
-                    .unwrap_or(&settings.music.visualizer_style)
-                    .to_string(),
-            );
-            music_args.push("--backdrop".into());
-            music_args.push(
-                parse_str_flag(flag_args, "--backdrop")
-                    .unwrap_or(&settings.music.backdrop_style)
-                    .to_string(),
-            );
-            let art_on = if has_flag(flag_args, "--no-art") {
-                false
-            } else if has_flag(flag_args, "--art") {
-                true
-            } else {
-                settings.music.show_album_art
-            };
-            if !art_on {
-                music_args.push("--no-art".into());
-            }
-            let info_on = if has_flag(flag_args, "--no-info") {
-                false
-            } else if has_flag(flag_args, "--info") {
-                true
-            } else {
-                settings.music.show_track_info
-            };
-            if !info_on {
-                music_args.push("--no-info".into());
-            }
-            let prog_on = if has_flag(flag_args, "--no-progress") {
-                false
-            } else if has_flag(flag_args, "--progress") {
-                true
-            } else {
-                settings.music.show_progress
-            };
-            if !prog_on {
-                music_args.push("--no-progress".into());
-            }
-            let excl_browsers = if has_flag(flag_args, "--exclude-browsers") {
-                true
-            } else if has_flag(flag_args, "--include-browsers") {
-                false
-            } else {
-                settings.music.exclude_browsers
-            };
-            if excl_browsers {
-                music_args.push("--exclude-browsers".into());
-            }
-            let ctrl_on = if has_flag(flag_args, "--no-controls") {
-                false
-            } else if has_flag(flag_args, "--controls") {
-                true
-            } else {
-                settings.music.show_controls
-            };
-            if !ctrl_on {
-                music_args.push("--no-controls".into());
-            }
-            if let Some(pres) = parse_str_flag(flag_args, "--presentation") {
-                music_args.push("--presentation".into());
-                music_args.push(pres.to_string());
-            }
-            if let Some(be) = parse_str_flag(flag_args, "--backend") {
-                music_args.push("--backend".into());
-                music_args.push(be.to_string());
-            }
-            forward_common_flags(flag_args, &mut music_args);
-            crate::music::cmd_run_music(&music_args)
         }
         other => Err(format!(
             "unsupported wallpaper type `{other:?}` for `{}`",
@@ -383,7 +399,7 @@ pub(crate) fn cmd_run_wallpaper(args: &[String]) -> Result<(), String> {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn forward_common_flags(src: &[String], dst: &mut Vec<String>) {
     if let Some(secs) = parse_opt_u64_flag(src, "--seconds") {
         dst.push("--seconds".into());
@@ -410,7 +426,7 @@ fn forward_common_flags(src: &[String], dst: &mut Vec<String>) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn resolve_wallpaper_query(query: &str, settings: &AppSettings) -> Result<PathBuf, String> {
     let direct = PathBuf::from(query);
     if direct.exists() {
@@ -430,7 +446,7 @@ fn resolve_wallpaper_query(query: &str, settings: &AppSettings) -> Result<PathBu
     ))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn resolve_preset_and_type(
     path: &Path,
     settings: &AppSettings,
@@ -486,7 +502,7 @@ fn resolve_preset_and_type(
     ))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn detect_wallpaper_type(path: &Path) -> Result<WallpaperType, String> {
     if frame_scene::is_music_wallpaper_dir(path) {
         return Ok(WallpaperType::Music);
@@ -538,7 +554,102 @@ fn truncate_str(s: &str, max_chars: usize) -> String {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(target_os = "linux")]
+fn apply_linux_gpu_selection(pref: &str) {
+    let trimmed = pref.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    // SAFETY: Called once at CLI startup in `cmd_run_wallpaper` before any background render,
+    // audio, or video threads are spawned.
+    unsafe {
+        std::env::set_var("FRAME_GPU_PREF", trimmed);
+    }
+    let pref_low = trimmed.to_ascii_lowercase();
+    if pref_low == "auto" {
+        eprintln!("[gpu] preference=auto (using default GPU adapter)");
+        return;
+    }
+
+    if let Ok(rd) = std::fs::read_dir("/sys/class/drm") {
+        let mut candidates: Vec<(String, String, String, bool, u64)> = Vec::new();
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("renderD") {
+                continue;
+            }
+            let dev_dir = entry.path().join("device");
+            let vendor = std::fs::read_to_string(dev_dir.join("vendor"))
+                .ok()
+                .map(|s| s.trim().trim_start_matches("0x").to_ascii_lowercase())
+                .unwrap_or_default();
+            let device = std::fs::read_to_string(dev_dir.join("device"))
+                .ok()
+                .map(|s| s.trim().trim_start_matches("0x").to_ascii_lowercase())
+                .unwrap_or_default();
+            if vendor.is_empty() || device.is_empty() {
+                continue;
+            }
+            let pci_slot = std::fs::canonicalize(&dev_dir)
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_default();
+            let vram = std::fs::read_to_string(dev_dir.join("mem_info_vram_total"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .unwrap_or(0);
+            let is_igpu = match vendor.as_str() {
+                "10de" => false,
+                "8086" => vram < 3 * 1024 * 1024 * 1024,
+                "1002" => vram > 0 && vram <= 2 * 1024 * 1024 * 1024,
+                _ => false,
+            };
+            let dri_prime = format!("pci-{}", pci_slot.replace([':', '.'], "_"));
+            candidates.push((
+                format!("/dev/dri/{name}"),
+                dri_prime,
+                format!("{vendor}:{device}!"),
+                is_igpu,
+                vram,
+            ));
+        }
+
+        let picked = match pref_low.as_str() {
+            "igpu" => candidates.iter().find(|c| c.3).or_else(|| {
+                (candidates.len() > 1)
+                    .then(|| candidates.iter().min_by_key(|c| c.4))
+                    .flatten()
+            }),
+            "dgpu" => candidates
+                .iter()
+                .find(|c| !c.3)
+                .or_else(|| candidates.iter().max_by_key(|c| c.4)),
+            _ => None,
+        };
+
+        if let Some((render_node, dri_prime, mesa_vk, _, _)) = picked {
+            // SAFETY: Still single-threaded CLI startup before spawning engine threads.
+            unsafe {
+                std::env::set_var("DRI_PRIME", dri_prime);
+                std::env::set_var("MESA_VK_DEVICE_SELECT", mesa_vk);
+                std::env::set_var("FRAME_VAAPI_DEVICE", render_node);
+                if mesa_vk.starts_with("1002:") {
+                    std::env::set_var("LIBVA_DRIVER_NAME", "radeonsi");
+                }
+            }
+            eprintln!(
+                "[gpu] preference={trimmed} render_node={render_node} dri_prime={dri_prime} mesa_vk={mesa_vk}"
+            );
+        } else {
+            eprintln!(
+                "[gpu] preference={trimmed} not matched among {} render node(s); falling back to default adapter",
+                candidates.len()
+            );
+        }
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
 

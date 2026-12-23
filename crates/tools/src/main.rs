@@ -1,16 +1,20 @@
 //! Developer CLI utilities (desktop embedding probes, GPU swapchain
 //! benchmarks, Phase 1 animated color runner, Phase 2 video runner, and future format tools).
 
+#[cfg(any(windows, target_os = "linux"))]
+mod adaptive_fps;
 mod live2d;
 #[cfg(windows)]
 mod music;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod phase3;
 mod phase4a;
 mod phase4b;
 mod phase5;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod stream;
+#[cfg(target_os = "linux")]
+mod telemetry;
 
 #[cfg(any(windows, target_os = "linux"))]
 use std::collections::HashMap;
@@ -87,9 +91,9 @@ fn main() -> ExitCode {
         "run-video" => cmd_run_video(&args[1..]),
         #[cfg(any(windows, target_os = "linux"))]
         "video-thumb" => cmd_video_thumb(&args[1..]),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         "run-stream" => stream::cmd_run_stream(&args[1..]),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         "probe-libmpv" => stream::cmd_probe_libmpv(&args[1..]),
         #[cfg(windows)]
         "bench-video" => cmd_bench_video(&args[1..]),
@@ -106,15 +110,15 @@ fn main() -> ExitCode {
         "run-live2d" => live2d::cmd_run_live2d(&args[1..]),
         #[cfg(windows)]
         "run-music" => music::cmd_run_music(&args[1..]),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         "run-web" => phase3::cmd_run_web(&args[1..]),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         "test-web-shim" => phase3::cmd_test_web_shim(&args[1..]),
         #[cfg(windows)]
         "probe-audio" => cmd_probe_audio(&args[1..]),
         "list-library" => phase5::cmd_list_library(&args[1..]),
         "show-config" => phase5::cmd_show_config(&args[1..]),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         "run-wallpaper" => phase5::cmd_run_wallpaper(&args[1..]),
         #[cfg(all(not(windows), not(target_os = "linux")))]
         "probe-desktop" | "test-gdi-embed" | "bench-wgpu-24h2" | "run-color" | "run-video"
@@ -124,7 +128,7 @@ fn main() -> ExitCode {
         )),
         #[cfg(target_os = "linux")]
         "probe-desktop" | "test-gdi-embed" | "bench-wgpu-24h2" | "bench-video" | "run-music"
-        | "run-web" | "test-web-shim" | "probe-audio" | "run-wallpaper" => Err(format!(
+        | "probe-audio" => Err(format!(
             "{cmd} is unsupported on this platform; only headless commands are available"
         )),
         "help" | "--help" | "-h" => {
@@ -833,17 +837,7 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
             .and_then(|n| n.to_str())
             .is_some_and(|n| n.eq_ignore_ascii_case(frame_scene::STREAM_MANIFEST_FILE))
     {
-        #[cfg(windows)]
-        {
-            return stream::cmd_run_stream(args);
-        }
-        #[cfg(not(windows))]
-        {
-            return Err(
-                "YouTube stream wallpapers (`run-stream`) are currently supported on Windows only."
-                    .to_string(),
-            );
-        }
+        return stream::cmd_run_stream(args);
     }
     let flag_args = &args[1..];
 
@@ -1697,12 +1691,16 @@ fn print_help() {
           show-config [--config <path>]
         Desktop commands (Wayland, see docs/linux.md):
           run-color [--fps N] [--seconds N] [--monitor NAME] [--no-pause]
+          run-wallpaper [id-or-title-or-path] [--fps N] [--seconds N] [--monitor NAME] [--mute] [--save] [--no-pause]
           run-scene <scene-dir-or-pkg> [--fps N] [--seconds N] [--monitor NAME] [--we-assets <path>] [--no-pause] [--high-perf] [--mute] [--volume 0..100]
           run-live2d <model3-or-dir> [--fps N] [--seconds N] [--monitor NAME] [--high-perf] [--no-pause] [--no-tray]
           run-video <video-gif-image-or-project-dir> [--seconds N] [--monitor NAME] [--backend software] [--mute]
+          run-web <web-dir-or-html> [--fps N] [--seconds N] [--monitor NAME] [--mute] [--devtools] [--no-pause]
+          test-web-shim [--seconds N]
+          run-stream <stream-project-dir> [--seconds N] [--monitor NAME] [--unmute]
+          probe-libmpv [--mpv-dll <path>]
         Unsupported commands:
-          probe-desktop, test-gdi-embed, bench-wgpu-24h2, bench-video, run-web,
-          test-web-shim, probe-audio, run-wallpaper"
+          probe-desktop, test-gdi-embed, bench-wgpu-24h2, bench-video, run-music, probe-audio"
     );
 }
 

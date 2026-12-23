@@ -21,6 +21,7 @@ use wayland_client::{Connection, EventQueue};
 
 use super::backend::{BackendKind, ShellBackend, create_backend, select_backend};
 use super::gnome::{StageMonitor, apply_primary, cursor_snapshot_from_signal, stage_monitors};
+use super::kwin_pause::KwinPauseMonitor;
 use super::monitor::monitors_from_state;
 use super::wayland::{self, WaylandState};
 use super::window::WallpaperWindow;
@@ -52,6 +53,7 @@ pub struct DesktopHost {
     last_cursor: Option<CursorSnapshot>,
     last_cursor_report: Option<(i32, i32, i32)>,
     pause_states: Arc<HashMap<String, PauseReason>>,
+    kwin_pause: Option<KwinPauseMonitor>,
     connection_dead: bool,
     backend: Box<dyn ShellBackend>,
     // The Wayland objects come last so they are dropped after the windows.
@@ -119,13 +121,23 @@ impl DesktopHost {
             insert_after_hwnd: None,
             snapshot: DesktopHierarchySnapshot::new(describe(kind)),
         };
+        let kwin_pause = if kind == BackendKind::WlrLayerShell {
+            KwinPauseMonitor::start(&config.pause_policy)
+        } else {
+            None
+        };
+        let initial_pause = kwin_pause
+            .as_ref()
+            .map(|m| m.evaluate(&monitors, &config.pause_policy))
+            .unwrap_or_else(|| active_pause_states(&monitors));
         Ok(Self {
             config,
             target,
             windows,
             retired: Vec::new(),
             stage: stage_monitors(&layout, &monitors),
-            pause_states: Arc::new(active_pause_states(&monitors)),
+            pause_states: Arc::new(initial_pause),
+            kwin_pause,
             monitors_cache: monitors,
             closed_outputs: HashSet::new(),
             last_cursor: None,
@@ -231,7 +243,6 @@ impl DesktopHost {
     /// Window creation for a newly connected output can fail; a dead connection is reported as
     /// `quit_requested` instead.
     pub fn poll_events(&mut self, check_pause_now: bool) -> Result<HostFrameEvents> {
-        let _ = check_pause_now;
         // Windows retired by the previous poll: the caller has had a full frame to drop them.
         self.retired.clear();
         if !self.connection_dead
@@ -273,6 +284,14 @@ impl DesktopHost {
         }
         merge_resized(&mut out.topology_diff, resized);
         out.cursor = self.refresh_cursor();
+        if check_pause_now
+            && let Some(ref kwin_pause) = self.kwin_pause
+        {
+            let next = kwin_pause.evaluate(&self.monitors_cache, &self.config.pause_policy);
+            if *self.pause_states != next {
+                self.pause_states = Arc::new(next);
+            }
+        }
         out.pause_states = Arc::clone(&self.pause_states);
         out.quit_requested = quit_requested(
             self.windows.iter().map(WallpaperWindow::close_requested),

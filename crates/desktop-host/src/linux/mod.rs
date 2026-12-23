@@ -10,8 +10,10 @@
 mod backend;
 mod gnome;
 mod host;
+mod kwin_pause;
 mod layer_shell;
 mod monitor;
+mod tray;
 mod unsupported;
 mod wayland;
 mod window;
@@ -23,7 +25,8 @@ use crate::{DesktopHostError, Result};
 
 pub use host::DesktopHost;
 pub use monitor::enumerate_monitors;
-pub use unsupported::{Synthetic24h2Host, SystemTrayIcon};
+pub use tray::{SystemTrayIcon, TrayLabels};
+pub use unsupported::Synthetic24h2Host;
 pub use window::WallpaperWindow;
 
 /// Embedding strategy a Linux desktop host can use to place wallpaper windows behind the shell.
@@ -152,7 +155,6 @@ mod tests {
             Err(DesktopHostError::Unsupported(_))
         ));
         assert!(Synthetic24h2Host::create(PixelRect::new(0, 0, 0, 0)).is_err());
-        assert!(SystemTrayIcon::new("frame-rust").is_err());
         assert_eq!(list_top_level_shell_windows(), (0, Vec::new()));
         assert_eq!(poll_left_mouse_button(), (false, false));
     }

@@ -336,6 +336,7 @@ impl SceneRenderBundle {
         let first_w = first_win.monitor().bounds.width();
         let first_h = first_win.monitor().bounds.height();
 
+        let t_gpu_start = Instant::now();
         let (gpu, first_ms) = if use_blt {
             #[cfg(windows)]
             {
@@ -362,6 +363,7 @@ impl SceneRenderBundle {
                 .map_err(|e| e.to_string())?;
             (gpu, ms)
         };
+        let gpu_and_surf_us = t_gpu_start.elapsed().as_micros();
         let target_format = first_ms.format();
         surfaces.insert(first_dev.clone(), first_ms);
 
@@ -390,8 +392,10 @@ impl SceneRenderBundle {
             surfaces.insert(dev, ms);
         }
 
+        let t_assets = Instant::now();
         let mut assets =
             SceneAssetSource::open(scene_path, we_assets).map_err(|e| e.to_string())?;
+        let assets_open_us = t_assets.elapsed().as_micros();
         let mut quality = SceneQualityConfig::default();
         let mut merged_overrides = std::collections::BTreeMap::new();
         if let Some(pdir) = preset_dir
@@ -414,6 +418,7 @@ impl SceneRenderBundle {
         if !merged_overrides.is_empty() {
             assets = assets.with_user_property_overrides(merged_overrides);
         }
+        let t_load = Instant::now();
         let renderer = SceneRenderer::load_for_viewport_with_quality(
             &gpu,
             &assets,
@@ -422,6 +427,12 @@ impl SceneRenderBundle {
             quality,
         )
         .map_err(|e| e.to_string())?;
+        let scene_load_us = t_load.elapsed().as_micros();
+        if std::env::var("FRAME_BENCH").is_ok_and(|v| v == "1") {
+            eprintln!(
+                "[bench] gpu_surf_us={gpu_and_surf_us} assets_open_us={assets_open_us} scene_load_us={scene_load_us}"
+            );
+        }
         drop(assets);
         renderer.run_script_gc();
         trim_process_working_set();
@@ -431,6 +442,57 @@ impl SceneRenderBundle {
             renderer,
             gpu,
         })
+    }
+
+    /// Hot-swaps the active [`SceneRenderer`] while keeping the live Wayland `wlr-layer-shell`
+    /// surface, Vulkan `VkDevice`, `VkPipelineCache`, and swapchains alive (0 process respawn).
+    #[cfg(target_os = "linux")]
+    fn swap_scene(
+        &mut self,
+        host: &DesktopHost,
+        scene_path: &Path,
+        we_assets: Option<&Path>,
+        preset_dir: Option<&Path>,
+    ) -> Result<(u128, u128), String> {
+        let target_format = self.renderer.target_format();
+        let (mut max_w, mut max_h) = (1920u32, 1080u32);
+        for win in host.windows() {
+            max_w = max_w.max(win.monitor().bounds.width());
+            max_h = max_h.max(win.monitor().bounds.height());
+        }
+        let t_assets = Instant::now();
+        let mut assets =
+            SceneAssetSource::open(scene_path, we_assets).map_err(|e| e.to_string())?;
+        let assets_us = t_assets.elapsed().as_micros();
+
+        let mut quality = SceneQualityConfig::default();
+        let mut merged_overrides = std::collections::BTreeMap::new();
+        if let Ok(settings) =
+            frame_scene::AppSettings::load_or_default(&frame_scene::AppSettings::default_path())
+        {
+            quality = SceneQualityConfig::from_settings(&settings);
+            let disp = settings.display_override_for_path(preset_dir.unwrap_or(scene_path));
+            quality.alignment = SceneAlignment::parse(&disp.alignment);
+            quality.color = frame_render::ColorAdjustments::from_display_override(&disp);
+            merged_overrides.extend(settings.property_overrides_for_path(scene_path));
+        }
+        if !merged_overrides.is_empty() {
+            assets = assets.with_user_property_overrides(merged_overrides);
+        }
+        let t_load = Instant::now();
+        let new_renderer = SceneRenderer::load_for_viewport_with_quality(
+            &self.gpu,
+            &assets,
+            target_format,
+            Some((max_w, max_h)),
+            quality,
+        )
+        .map_err(|e| e.to_string())?;
+        let load_us = t_load.elapsed().as_micros();
+        drop(assets);
+        self.renderer = new_renderer;
+        self.renderer.run_script_gc();
+        Ok((assets_us, load_us))
     }
 
     fn sync_with_host(&mut self, host: &DesktopHost) -> Result<(), String> {
@@ -551,7 +613,13 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
         start_hidden: ready_event.is_some(),
         span_all_monitors: span_all,
     };
+    let t_host_start = Instant::now();
     let mut host = DesktopHost::new(host_cfg).map_err(|e| e.to_string())?;
+    let host_init_us = t_host_start.elapsed().as_micros();
+    let bench_enabled = std::env::var("FRAME_BENCH").is_ok_and(|v| v == "1");
+    if bench_enabled {
+        eprintln!("[bench] host_init_us={host_init_us}");
+    }
     let dx12_presentation = resolve_dx12_presentation(presentation_flag, host.embed_target().mode)?;
 
     let gpu_cfg = GpuContextConfig {
@@ -658,11 +726,19 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
     let start = Instant::now();
     let mut sim_time_sec = 0.0f32;
     let mut last_sim_tick: Option<Instant> = None;
-    let frame_interval = Duration::from_secs_f64(1.0 / fps as f64);
+    let mut adaptive_fps = crate::adaptive_fps::AdaptiveFpsController::from_env(fps as u32, start);
+    let mut frame_interval = Duration::from_secs_f64(1.0 / fps as f64);
     let pause_poll_interval = Duration::from_millis(500);
     let mut last_pause_check = Instant::now();
     let mut rendered_frames = 0u64;
     let mut paused_ticks = 0u64;
+    let mut frame_cpu_samples_us: Vec<u64> = if bench_enabled {
+        Vec::with_capacity(256)
+    } else {
+        Vec::new()
+    };
+    #[cfg(target_os = "linux")]
+    let hot_swap_rx = start_hot_swap_listener();
     let mut was_all_paused = false;
     let mut static_frame_painted = false;
     let mut priority_lowered = false;
@@ -857,6 +933,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
                 was_all_paused = false;
                 paused_since = None;
                 static_frame_painted = false;
+                adaptive_fps.on_cursor_activity(Instant::now());
                 if bundle_opt.is_none() {
                     println!("Resuming from free-memory pause: rebuilding scene GPU bundle...");
                     let mut rebuilt = SceneRenderBundle::build(
@@ -905,9 +982,44 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
             }
         };
 
+        #[cfg(target_os = "linux")]
+        if let Some(ref rx) = hot_swap_rx
+            && let Ok(next_scene) = rx.try_recv()
+            && let Some(ref mut b) = bundle_opt
+        {
+            let t_swap = Instant::now();
+            match b.swap_scene(&host, &next_scene, we_assets.as_deref(), None) {
+                Ok((assets_us, load_us)) => {
+                    let t_first = Instant::now();
+                    for win in host.windows() {
+                        let dev = &win.monitor().device_name;
+                        if let Some(surf) = b.surfaces.get(dev) {
+                            let _ = surf.render_scene_frame(&b.gpu, &b.renderer, 0.0, None);
+                        }
+                    }
+                    let first_us = t_first.elapsed().as_micros();
+                    let total_us = t_swap.elapsed().as_micros();
+                    sim_time_sec = 0.0;
+                    last_sim_tick = Some(Instant::now());
+                    adaptive_fps.on_cursor_activity(Instant::now());
+                    static_frame_painted = false;
+                    if bench_enabled {
+                        eprintln!(
+                            "[bench] hot_swap_us={total_us} assets_us={assets_us} load_us={load_us} first_frame_us={first_us} path={}",
+                            next_scene.display()
+                        );
+                    }
+                }
+                Err(err) => {
+                    eprintln!("Hot-swap scene failed ({}): {err}", next_scene.display());
+                }
+            }
+        }
+
         let Some(bundle) = bundle_opt.as_mut() else {
             continue;
         };
+        let t_frame_cpu = Instant::now();
         let other_audio_active = other_audio_mon
             .as_ref()
             .is_some_and(OtherAudioMonitor::is_other_app_playing);
@@ -985,6 +1097,17 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
                 .dispatch_cursor_move(c.normalized_xy.0, c.normalized_xy.1);
             prev_cursor_xy = Some(c.local_px);
         }
+        if let Some(ref audio) = audio_capture {
+            adaptive_fps.on_audio_level(audio.snapshot().peak, 0.02, Instant::now());
+        }
+        if let Some(ref c) = cursor
+            && c.over_desktop
+            && prev_cursor_xy != Some(c.local_px)
+        {
+            adaptive_fps.on_cursor_activity(Instant::now());
+        }
+        let eff_fps = adaptive_fps.effective_fps(Instant::now(), false).max(1);
+        frame_interval = Duration::from_secs_f64(1.0 / f64::from(eff_fps));
         let mut any_rendered = false;
         let mut all_rendered = !host.windows().is_empty();
 
@@ -1011,6 +1134,15 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
                 }
             } else {
                 all_rendered = false;
+            }
+        }
+        if bench_enabled && any_rendered {
+            let cpu_us = t_frame_cpu.elapsed().as_micros() as u64;
+            if rendered_frames == 0 {
+                eprintln!("[bench] first_frame_us={cpu_us}");
+            }
+            if frame_cpu_samples_us.len() < 4096 {
+                frame_cpu_samples_us.push(cpu_us);
             }
         }
         if any_rendered {
@@ -1041,6 +1173,14 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
         }
     }
 
+    if bench_enabled && !frame_cpu_samples_us.is_empty() {
+        frame_cpu_samples_us.sort_unstable();
+        let n = frame_cpu_samples_us.len();
+        let mean = frame_cpu_samples_us.iter().sum::<u64>() / (n as u64);
+        let p50 = frame_cpu_samples_us[n / 2];
+        let p99 = frame_cpu_samples_us[(n.saturating_mul(99) / 100).min(n - 1)];
+        eprintln!("[bench] frame_cpu_us: mean={mean} p50={p50} p99={p99} samples={n}");
+    }
     if let Some(ref mut mon) = other_audio_mon {
         mon.stop();
     }
@@ -1138,6 +1278,35 @@ pub(crate) fn resolve_dx12_presentation(
             "invalid --presentation `{other}` (use auto|visual|hwnd|blt)"
         )),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn start_hot_swap_listener() -> Option<std::sync::mpsc::Receiver<PathBuf>> {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixListener;
+
+    let sock_path = std::env::var_os("FRAME_HOT_SWAP_SOCK").map(PathBuf::from)?;
+    let _ = std::fs::remove_file(&sock_path);
+    let listener = UnixListener::bind(&sock_path).ok()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("frame-worker-hotswap".into())
+        .spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                let reader = BufReader::new(stream);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(rest) = line.trim().strip_prefix("swap ") {
+                        let p = PathBuf::from(rest.trim());
+                        if p.exists() && tx.send(p).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        })
+        .ok()?;
+    Some(rx)
 }
 
 #[cfg(test)]

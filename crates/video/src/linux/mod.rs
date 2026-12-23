@@ -6,6 +6,7 @@
 
 mod egl;
 mod render;
+pub mod ytdlp;
 
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -133,7 +134,29 @@ where
             tracing::debug!(option = opt, value = val, error = %err, "optional mpv scaling option skipped");
         }
     }
-    handle.set_option_string("hwdec", hwdec_for(config.backend))?;
+    if config.backend != MpvRenderBackend::SoftwareFallback
+        && let Ok(vaapi_dev) = std::env::var("FRAME_VAAPI_DEVICE")
+        && !vaapi_dev.trim().is_empty()
+    {
+        // Try VA-API zero-copy on the selected iGPU render node first, then vaapi-copy,
+        // then auto-safe / software fallback so 10-bit/AV1/HEVC files never fail to open.
+        let _ = handle.set_option_string("vaapi-device", vaapi_dev.trim());
+        let _ = handle.set_option_string("hwdec", "vaapi,vaapi-copy,auto-safe");
+        tracing::info!(vaapi_device = %vaapi_dev.trim(), "configured libmpv VA-API render node with fallback");
+    } else if config.backend != MpvRenderBackend::SoftwareFallback
+        && std::env::var("FRAME_VIDEO_FRAMEWORK").is_ok_and(|v| v == "vaapi")
+    {
+        let _ = handle.set_option_string("hwdec", "vaapi,vaapi-copy,auto-safe");
+    } else {
+        handle.set_option_string("hwdec", hwdec_for(config.backend))?;
+    }
+    if std::env::var("FRAME_VIDEO_LOADING").is_ok_and(|v| v == "memory") {
+        let _ = handle.set_option_string("cache", "yes");
+        let _ = handle.set_option_string("cache-secs", "10");
+        let _ = handle.set_option_string("demuxer-readahead-secs", "5");
+        let _ = handle.set_option_string("demuxer-max-bytes", "64MiB");
+        let _ = handle.set_option_string("demuxer-max-back-bytes", "32MiB");
+    }
     if let Some(vf) = crate::player::mpv_flip_vf(config.flip_x, config.flip_y) {
         let _ = handle.set_option_string("hwdec", "auto-copy");
         let _ = handle.set_option_string("vf", vf);

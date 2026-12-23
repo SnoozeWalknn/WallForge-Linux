@@ -385,21 +385,54 @@ impl GpuTexture {
             }
         }
 
-        // Fallback: decode embedded PNG/JPEG/GIF/WebP or CPU-decompress BC -> RGBA8.
+        // Fallback: decode embedded PNG/JPEG/GIF/WebP or CPU-decompress BC -> RGBA8,
+        // using an on-disk binary RGBA8 cache (`~/.cache/frame-rust/tex-cache/`) so warm loads
+        // bypass PNG/JPG/WebP decoding and CatmullRom resizing completely.
         let actual_idx = if image_index < tex.images.len() {
             image_index
         } else {
             0
         };
+        let cache_key = tex
+            .images
+            .get(actual_idx)
+            .and_then(|im| im.mipmaps.first())
+            .map(|m| compute_tex_cache_key(&m.data, max_uncompressed_dim, tex.spritesheet.is_some()));
+
+        if let Some(key) = cache_key
+            && let Some((w, h, orig_w, orig_h, pixels)) = try_read_tex_cache(key)
+        {
+            let mut gpu_tex = upload_raw_2d(
+                gpu,
+                label,
+                wgpu::TextureFormat::Rgba8Unorm,
+                (w, h),
+                (w, h),
+                &pixels,
+                w * 4,
+                h,
+                tex.header.flags_raw,
+                false,
+                0,
+            );
+            gpu_tex.natural_size = (orig_w, orig_h);
+            return Ok(gpu_tex);
+        }
+
         let decoded = tex
             .decode_image_to_rgba(actual_idx)
             .map_err(|e| RenderError::TextureUpload(format!("decode `{label}`: {e}")))?;
         let orig_w = decoded.width.max(1);
         let orig_h = decoded.height.max(1);
-        if let Some(max_dim) = max_uncompressed_dim
-            && tex.spritesheet.is_none()
-            && orig_w.max(orig_h) > max_dim
-            && let Some(img) = image::RgbaImage::from_raw(orig_w, orig_h, decoded.pixels.clone())
+        let need_resize = max_uncompressed_dim
+            .is_some_and(|max_dim| tex.spritesheet.is_none() && orig_w.max(orig_h) > max_dim);
+        if need_resize
+            && let Some(max_dim) = max_uncompressed_dim
+            && let Some(img) = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(
+                orig_w,
+                orig_h,
+                decoded.pixels.as_slice(),
+            )
         {
             let scale = max_dim as f32 / orig_w.max(orig_h) as f32;
             let new_w = ((orig_w as f32 * scale).round() as u32).max(1);
@@ -410,35 +443,44 @@ impl GpuTexture {
                 new_h,
                 image::imageops::FilterType::CatmullRom,
             );
+            let raw = resized.into_raw();
             let mut gpu_tex = upload_raw_2d(
                 gpu,
                 label,
                 wgpu::TextureFormat::Rgba8Unorm,
                 (new_w, new_h),
                 (new_w, new_h),
-                resized.as_raw(),
+                &raw,
                 new_w * 4,
                 new_h,
                 tex.header.flags_raw,
                 false,
                 0,
             );
+            if let Some(key) = cache_key {
+                write_tex_cache_async(key, new_w, new_h, orig_w, orig_h, raw);
+            }
             gpu_tex.natural_size = (orig_w, orig_h);
             return Ok(gpu_tex);
         }
-        Ok(upload_raw_2d(
+        let decoded_pixels = decoded.pixels;
+        let gpu_tex = upload_raw_2d(
             gpu,
             label,
             wgpu::TextureFormat::Rgba8Unorm,
             (orig_w, orig_h),
             (orig_w, orig_h),
-            &decoded.pixels,
+            &decoded_pixels,
             orig_w * 4,
             orig_h,
             tex.header.flags_raw,
             false,
             0,
-        ))
+        );
+        if let Some(key) = cache_key {
+            write_tex_cache_async(key, orig_w, orig_h, orig_w, orig_h, decoded_pixels);
+        }
+        Ok(gpu_tex)
     }
 
     /// Allocates an off-screen 2D GPU render target usable both as a color attachment
@@ -657,6 +699,110 @@ fn create_sampler(device: &wgpu::Device, tex_flags: u32, label: &str) -> wgpu::S
         mipmap_filter,
         ..Default::default()
     })
+}
+
+const TEX_CACHE_MAGIC: &[u8; 4] = b"WFTX";
+const TEX_CACHE_HEADER_LEN: usize = 20;
+
+fn tex_cache_dir() -> Option<std::path::PathBuf> {
+    if cfg!(test) || std::env::var_os("FRAME_DISABLE_SHADER_CACHE").is_some() {
+        return None;
+    }
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
+        })?;
+    Some(base.join("frame-rust").join("tex-cache"))
+}
+
+fn compute_tex_cache_key(
+    encoded: &[u8],
+    max_dim: Option<u32>,
+    is_spritesheet: bool,
+) -> (u64, u64) {
+    let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h2: u64 = 0x8422_2325_cbf2_9ce4;
+    let mut feed = |bytes: &[u8]| {
+        for &b in bytes {
+            h1 ^= u64::from(b);
+            h1 = h1.wrapping_mul(0x0100_0000_01b3);
+            h2 = h2.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(b).wrapping_add(0x9e37);
+        }
+    };
+    feed(&max_dim.unwrap_or(0).to_le_bytes());
+    feed(&[u8::from(is_spritesheet)]);
+    feed(&(encoded.len() as u64).to_le_bytes());
+    // Hash head + tail + strided sample for sub-millisecond content fingerprinting on large blobs.
+    if encoded.len() <= 65_536 {
+        feed(encoded);
+    } else {
+        feed(&encoded[..16_384]);
+        feed(&encoded[encoded.len() - 16_384..]);
+        let step = (encoded.len() / 4096).max(1);
+        for chunk in encoded.chunks(step).take(4096) {
+            feed(&chunk[..chunk.len().min(8)]);
+        }
+    }
+    (h1, h2)
+}
+
+fn try_read_tex_cache(key: (u64, u64)) -> Option<(u32, u32, u32, u32, Vec<u8>)> {
+    let dir = tex_cache_dir()?;
+    let path = dir.join(format!("{:016x}{:016x}.raw", key.0, key.1));
+    let data = std::fs::read(path).ok()?;
+    if data.len() < TEX_CACHE_HEADER_LEN || &data[0..4] != TEX_CACHE_MAGIC {
+        return None;
+    }
+    let w = u32::from_le_bytes(data[4..8].try_into().ok()?);
+    let h = u32::from_le_bytes(data[8..12].try_into().ok()?);
+    let orig_w = u32::from_le_bytes(data[12..16].try_into().ok()?);
+    let orig_h = u32::from_le_bytes(data[16..20].try_into().ok()?);
+    let expected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    if w == 0 || h == 0 || data.len() != TEX_CACHE_HEADER_LEN + expected {
+        return None;
+    }
+    Some((w, h, orig_w, orig_h, data[TEX_CACHE_HEADER_LEN..].to_vec()))
+}
+
+fn write_tex_cache_async(
+    key: (u64, u64),
+    w: u32,
+    h: u32,
+    orig_w: u32,
+    orig_h: u32,
+    pixels: Vec<u8>,
+) {
+    // Cap single cached raw texture at 24 MiB to keep disk footprint bounded.
+    if pixels.len() > 24 * 1024 * 1024 {
+        return;
+    }
+    let Some(dir) = tex_cache_dir() else {
+        return;
+    };
+    let _ = std::thread::Builder::new()
+        .name("wallforge-tex-cache".into())
+        .spawn(move || {
+            let _ = std::fs::create_dir_all(&dir);
+            let dst = dir.join(format!("{:016x}{:016x}.raw", key.0, key.1));
+            if dst.is_file() {
+                return;
+            }
+            let tmp = dir.join(format!("{:016x}{:016x}.tmp", key.0, key.1));
+            let mut buf = Vec::with_capacity(TEX_CACHE_HEADER_LEN + pixels.len());
+            buf.extend_from_slice(TEX_CACHE_MAGIC);
+            buf.extend_from_slice(&w.to_le_bytes());
+            buf.extend_from_slice(&h.to_le_bytes());
+            buf.extend_from_slice(&orig_w.to_le_bytes());
+            buf.extend_from_slice(&orig_h.to_le_bytes());
+            buf.extend_from_slice(&pixels);
+            if std::fs::write(&tmp, &buf).is_ok() {
+                let _ = std::fs::rename(&tmp, &dst);
+            } else {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        });
 }
 
 #[cfg(test)]

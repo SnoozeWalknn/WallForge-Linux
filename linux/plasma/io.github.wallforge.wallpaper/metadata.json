@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "WallForge"
+            }
+        ],
+        "Description": "Native KDE Plasma 6 live wallpaper host for WallForge",
+        "Id": "io.github.wallforge.wallpaper",
+        "License": "MIT",
+        "Name": "WallForge Live Wallpaper",
+        "Version": "1.0"
+    }
+}

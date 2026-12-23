@@ -146,6 +146,7 @@ pub fn cmd_run_web(args: &[String]) -> Result<(), String> {
             dpi_scale: win.monitor().dpi_x.max(48) as f32 / 96.0,
             css_filter: css_filter.clone(),
             css_transform: css_transform.clone(),
+            monitor_name: Some(win.monitor().device_name.clone()),
         };
         let view = WebWallpaperView::build_for_window(win, cfg).map_err(|e| e.to_string())?;
         views.insert(win.monitor().device_name.clone(), view);
@@ -188,6 +189,16 @@ pub fn cmd_run_web(args: &[String]) -> Result<(), String> {
         frame_desktop_host::signal_named_event(ev);
     }
     frame_desktop_host::lower_process_priority_below_normal();
+
+    #[cfg(target_os = "linux")]
+    let _hw_telemetry = crate::telemetry::HardwareTelemetryMonitor::start();
+    #[cfg(target_os = "linux")]
+    {
+        let js = _hw_telemetry.snapshot().to_web_js();
+        for view in views.values() {
+            let _ = view.push_telemetry_js(&js);
+        }
+    }
 
     run_web_event_loop(
         &mut host,
@@ -272,7 +283,7 @@ body { margin: 0; background: #101828; color: #e2e8f0; font-family: sans-serif; 
         composition_hint: SurfaceCompositionHint::LayeredChild,
         pause_policy: PausePolicy::disabled(),
         enable_raw_mouse_input: false,
-        synthetic_host: true,
+        synthetic_host: cfg!(windows),
         target_monitor: None,
         ..DesktopHostConfig::default()
     })
@@ -299,6 +310,7 @@ body { margin: 0; background: #101828; color: #e2e8f0; font-family: sans-serif; 
             dpi_scale: win.monitor().dpi_x.max(48) as f32 / 96.0,
             css_filter: None,
             css_transform: None,
+            monitor_name: Some(win.monitor().device_name.clone()),
         },
     )
     .map_err(|e| e.to_string())?;
@@ -476,6 +488,7 @@ fn run_web_event_loop(
                             )
                             .ok()
                             .and_then(|s| s.display_override_for_path(root_dir).to_css_transform()),
+                            monitor_name: Some(added.device_name.clone()),
                         };
                         let view = WebWallpaperView::build_for_window(win, cfg)
                             .map_err(|e| e.to_string())?;
@@ -625,9 +638,12 @@ fn run_web_event_loop(
             }
             prev_lbutton_down = lbutton_down;
         }
+        #[cfg(windows)]
         if repin_behind_icons {
             host.ensure_behind_icons();
         }
+        #[cfg(not(windows))]
+        let _ = repin_behind_icons;
 
         if let Some(ref audio) = audio_capture
             && !events.all_monitors_paused()

@@ -1,16 +1,21 @@
 //! Secure local custom-protocol asset server for WebView2 (`https://frame.localhost/...`),
 //! avoiding `file://` CORS restrictions while blocking path traversal outside the wallpaper root.
 
+#[cfg(windows)]
 use std::borrow::Cow;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+#[cfg(windows)]
 use wry::http::{Request, Response, StatusCode, header};
 
-/// Custom URI scheme registered with WebView2 (`https://frame.localhost/...`).
+/// Custom URI scheme registered with WebView2 / WebKitGTK.
 pub const WALLPAPER_PROTOCOL_SCHEME: &str = "frame";
 
-/// Builds the full entry URL for `relative_entry` (e.g. `"index.html"` -> `"https://frame.localhost/index.html"`).
+/// Builds the full entry URL for `relative_entry`.
+///
+/// On Windows WebView2 this uses `https://frame.localhost/<clean>`; on Linux WebKitGTK this uses
+/// the registered `frame://localhost/<clean>` custom URI scheme.
 #[must_use]
 pub fn build_entry_url(relative_entry: &str) -> String {
     let clean = relative_entry
@@ -18,17 +23,36 @@ pub fn build_entry_url(relative_entry: &str) -> String {
         .trim_start_matches("./")
         .trim_start_matches('/')
         .to_string();
-    format!("https://{WALLPAPER_PROTOCOL_SCHEME}.localhost/{clean}")
+    #[cfg(windows)]
+    {
+        format!("https://{WALLPAPER_PROTOCOL_SCHEME}.localhost/{clean}")
+    }
+    #[cfg(not(windows))]
+    {
+        format!("{WALLPAPER_PROTOCOL_SCHEME}://localhost/{clean}")
+    }
 }
 
-/// Resolves an incoming HTTP request path safely under `root_dir` and returns an HTTP response.
-#[must_use]
-pub fn serve_local_asset(
+/// Error returned when loading a local wallpaper asset from a custom URI scheme path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalAssetError {
+    /// Request path attempted directory traversal or was invalid.
+    Forbidden,
+    /// Asset file does not exist or could not be read.
+    NotFound,
+}
+
+/// Safely resolves and reads a local asset under `root_dir` for a URI path, returning
+/// `(bytes, mime_type)`. Shared by both Windows WebView2 and Linux WebKitGTK hosts.
+pub fn load_local_asset(
     root_dir: &Path,
-    request: &Request<Vec<u8>>,
-) -> Response<Cow<'static, [u8]>> {
-    let raw_path = request.uri().path();
-    let decoded = percent_decode(raw_path);
+    raw_path: &str,
+) -> std::result::Result<(Vec<u8>, &'static str), LocalAssetError> {
+    let path_only = raw_path
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(raw_path);
+    let decoded = percent_decode(path_only);
     let trimmed = decoded.trim_start_matches('/');
     let rel = if trimmed.is_empty() {
         "index.html"
@@ -36,27 +60,33 @@ pub fn serve_local_asset(
         trimmed
     };
 
-    let Some(safe_path) = resolve_safe_path(root_dir, rel) else {
-        return text_response(StatusCode::FORBIDDEN, "Forbidden path");
-    };
+    let safe_path = resolve_safe_path(root_dir, rel).ok_or(LocalAssetError::Forbidden)?;
+    let bytes = fs::read(&safe_path).map_err(|_| LocalAssetError::NotFound)?;
+    let mime = guess_mime_type(&safe_path);
+    Ok((bytes, mime))
+}
 
-    match fs::read(&safe_path) {
-        Ok(bytes) => {
-            let mime = guess_mime_type(&safe_path);
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, mime)
-                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                .header(header::CACHE_CONTROL, "public, max-age=3600")
-                .body(Cow::Owned(bytes))
-                .unwrap_or_else(|_| {
-                    text_response(StatusCode::INTERNAL_SERVER_ERROR, "Response error")
-                })
-        }
-        Err(_) => text_response(StatusCode::NOT_FOUND, "Not found"),
+/// Resolves an incoming HTTP request path safely under `root_dir` and returns an HTTP response.
+#[cfg(windows)]
+#[must_use]
+pub fn serve_local_asset(
+    root_dir: &Path,
+    request: &Request<Vec<u8>>,
+) -> Response<Cow<'static, [u8]>> {
+    match load_local_asset(root_dir, request.uri().path()) {
+        Ok((bytes, mime)) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::CACHE_CONTROL, "public, max-age=3600")
+            .body(Cow::Owned(bytes))
+            .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "Response error")),
+        Err(LocalAssetError::Forbidden) => text_response(StatusCode::FORBIDDEN, "Forbidden path"),
+        Err(LocalAssetError::NotFound) => text_response(StatusCode::NOT_FOUND, "Not found"),
     }
 }
 
+#[cfg(windows)]
 fn text_response(status: StatusCode, body: &'static str) -> Response<Cow<'static, [u8]>> {
     Response::builder()
         .status(status)
@@ -158,9 +188,15 @@ mod tests {
         );
         assert_eq!(resolve_safe_path(root, "../../Windows/win.ini"), None);
         assert_eq!(percent_decode("/my%20file%20name.js"), "/my file name.js");
+        #[cfg(windows)]
         assert_eq!(
             build_entry_url(r".\sub\index.html"),
             "https://frame.localhost/sub/index.html"
+        );
+        #[cfg(not(windows))]
+        assert_eq!(
+            build_entry_url(r".\sub\index.html"),
+            "frame://localhost/sub/index.html"
         );
     }
 

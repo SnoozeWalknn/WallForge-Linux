@@ -17,10 +17,10 @@ pub mod stream;
 pub mod youtube;
 
 pub use config::{
-    AppRule, AppRuleAction, AppSettings, MONITOR_PLAYLIST_ALL, MONITOR_PLAYLIST_OFF,
-    MonitorPlaylistConfig, MonitorWallpaperAssignment, MusicWallpaperConfig, NamedPlaylist,
-    SETTINGS_SCHEMA_VERSION, WallpaperAudioOverride, WallpaperDisplayOverride,
-    normalize_wallpaper_key,
+    AppRule, AppRuleAction, AppSettings, LinuxAppRule, LinuxHotkeys, LinuxSettings,
+    MONITOR_PLAYLIST_ALL, MONITOR_PLAYLIST_OFF, MonitorPlaylistConfig, MonitorWallpaperAssignment,
+    MusicWallpaperConfig, NamedPlaylist, SETTINGS_SCHEMA_VERSION, WallpaperAudioOverride,
+    WallpaperDisplayOverride, normalize_wallpaper_key,
 };
 pub use library::{
     LibraryScanResult, WallpaperLibraryEntry, WallpaperSource, is_single_wallpaper_project_dir,
